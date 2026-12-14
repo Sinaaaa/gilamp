@@ -7,7 +7,6 @@
 
 QString Config::path()
 {
-    // Resolves to ~/.config/Gilamp/gilamp.conf (honours XDG_CONFIG_HOME)
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
            + QStringLiteral("/Gilamp/gilamp.conf");
 }
@@ -25,6 +24,7 @@ void Config::load()
     fontSize   = qBound(4, s.value(QStringLiteral("Font/size"), fontSize).toInt(), 96);
     gutterFontFamily = s.value(QStringLiteral("Gutter/fontFamily"), gutterFontFamily).toString();
     gutterFontSize   = qBound(4, s.value(QStringLiteral("Gutter/fontSize"), gutterFontSize).toInt(), 96);
+    gutterDefaultWidth = qBound(-1, s.value(QStringLiteral("Gutter/defaultWidth"), gutterDefaultWidth).toInt(), 416);
 }
 
 void Config::save() const
@@ -35,5 +35,6 @@ void Config::save() const
     s.setValue(QStringLiteral("Font/size"), fontSize);
     s.setValue(QStringLiteral("Gutter/fontFamily"), gutterFontFamily);
     s.setValue(QStringLiteral("Gutter/fontSize"), gutterFontSize);
+    s.setValue(QStringLiteral("Gutter/defaultWidth"), gutterDefaultWidth);
     s.sync();
 }

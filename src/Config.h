@@ -7,12 +7,14 @@ struct Config {
     QString fontFamily = QStringLiteral("Monospace");
     int     fontSize   = 11;
     // Gutter font: line numbers + fold boxes only. Size 10 is the baseline:
-    // at 10 the fold boxes are the old 16px, and they scale proportionally
-    // with this size (20 -> 32px boxes, 5 -> 8px boxes). This IS a setting,
-    // so it is persisted -- unlike the dragged gutter WIDTH / hidden state,
-    // which stays session-only and is never written to disk.
+    // at 10 the fold boxes are 16px, and they scale proportionally with this size.
     QString gutterFontFamily = QStringLiteral("Monospace");
     int     gutterFontSize   = 10;
+    // Gutter DEFAULT width: total gutter width in px (line numbers + fold strip)
+    // loaded on every launch. -1 = automatic (fit the line numbers).
+    // This is the persisted setting. A DRAG is only a session override:
+    // it never overwrites this, and hiding the gutter is never persisted.
+    int     gutterDefaultWidth = -1;
 
     static QString path();
     void load();              // creates the file if missing

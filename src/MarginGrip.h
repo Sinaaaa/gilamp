@@ -5,13 +5,11 @@
 #include <QWidget>
 #include <algorithm>
 #include <cmath>
-
 // Invisible 4px drag strip centred on the right edge of the gutter.
-// SESSION-ONLY width/hidden: never written to disk, resets to automatic on launch.
-// It MUST be a child of m_ed, NOT of m_ed->viewport() (viewport scrolls, m_ed does not).
-// Drag-the-bar, snap-on-release: the bar follows the pointer, the gutter snaps on release.
-// Fold strip is cropped like butter: dragging below the baseline fold width shrinks it.
-// Double-click is deferred to mouseRelease (Qt fires it mid-drag on a quick re-grab).
+// Dragged width / hidden state are session-only (never written to disk).
+// The DEFAULT width is a setting and IS loaded every launch.
+// Child of m_ed, NOT of m_ed->viewport() (viewport scrolls, m_ed does not).
+// Drag-the-bar, snap-on-release; fold strip cropped like butter; double-click deferred to release.
 class MarginGrip : public QWidget {
     Q_OBJECT
 public:

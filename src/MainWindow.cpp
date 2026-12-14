@@ -87,9 +87,24 @@ intptr_t MainWindow::sci(unsigned msg, uintptr_t w, intptr_t l) const
 
 int MainWindow::foldWidth() const
 {
-    // Baseline 16px at gutter size 10, proportional: size 20 -> 32, size 5 -> 8.
-    // Clamped so the boxes stay usable, but never forced back to 16.
-    return qBound(6, qRound(kFoldWidth * m_cfg.gutterFontSize / 10.0), 96);
+    return qBound(6, qRound(kFoldWidth * m_cfg.gutterFontSize / 10.0), 96);  // 10 -> 16, 20 -> 32, 5 -> 8
+}
+
+void MainWindow::applyGutterDefaultWidth()
+{
+    // The persisted default becomes the session state. A drag later overrides
+    // it for this session only -- it never writes back to m_cfg.
+    m_gutterHidden = false;
+    if (m_cfg.gutterDefaultWidth < 0) {
+        m_userMarginSet = false;
+        m_userMarginPx = 0;
+        m_userFoldPx = foldWidth();
+    } else {
+        const int total = qBound(0, m_cfg.gutterDefaultWidth, 416);
+        m_userFoldPx   = std::min(total, foldWidth());   // fold cropped first, like butter
+        m_userMarginPx = qBound(0, total - m_userFoldPx, 400);
+        m_userMarginSet = true;
+    }
 }
 
 void MainWindow::setupMargins()
@@ -101,7 +116,7 @@ void MainWindow::setupMargins()
     sci(SCI_SETMARGINTYPEN, 2, SC_MARGIN_SYMBOL);
     sci(SCI_SETMARGINMASKN, 2, SC_MASK_FOLDERS);
     sci(SCI_SETMARGINSENSITIVEN, 2, 1);
-    sci(SCI_SETMARGINWIDTHN, 2, 0);                    // shown once a language with folding is active, at foldWidth()
+    sci(SCI_SETMARGINWIDTHN, 2, 0);                    // shown once a language with folding is active
 
     // Geany-style box tree: [-] open, [+] closed, vertical lines and corners
     static const struct { int marker, symbol; } kMarks[] = {
@@ -129,11 +144,11 @@ void MainWindow::setupMargins()
     sci(SCI_SETIDLESTYLING, SC_IDLESTYLING_AFTERVISIBLE);
 
     // Invisible 4px strip on the gutter's right edge: drag to resize / hide.
-    // Session-only: starts automatic + visible every launch, never restored from disk.
-    // Gutter starts automatic + visible every launch. Dragging changes only
-    // in-memory members. Width/hidden are never read from or written to disk.
+    // Launch state is the DEFAULT width setting (applied above); the last drag is not restored.
+    // Launch state comes from the DEFAULT width setting, not from the last drag.
+    // Dragging / hiding later only touches in-memory members.
     m_lastGutterFontSize = m_cfg.gutterFontSize;
-    m_userFoldPx = foldWidth();   // a fresh launch starts at the scaled baseline, not a stale dragged value
+    applyGutterDefaultWidth();
     m_grip = new MarginGrip(m_ed);   // NOT viewport(): viewport scrolls, m_ed does not
     m_ed->installEventFilter(this);
     m_ed->viewport()->installEventFilter(this);
@@ -152,7 +167,7 @@ void MainWindow::setupMargins()
                 if (m_gutterHidden) {
                     if (total > base) {
                         m_gutterHidden = false;
-                        m_userFoldPx   = std::min(total, base);   // fold cropped first, like butter
+                        m_userFoldPx   = std::min(total, base);
                         m_userMarginPx = qBound(0, total - m_userFoldPx, 400);
                         m_userMarginSet = true;
                     }
@@ -168,7 +183,8 @@ void MainWindow::setupMargins()
                 updateLineMargin(true);
             }
         }
-        // No m_cfg.save() here, ever: gutter width/hidden are session-only.
+        // No m_cfg.save() here: a drag is a session override, it must not
+        // overwrite the default width setting.
         positionGrip();
     });
     connect(m_grip, &MarginGrip::doubleClicked, this, [this]{
@@ -226,17 +242,11 @@ void MainWindow::applyStyles()
     sci(SCI_STYLECLEARALL);
 
     // Gutter font: line numbers render in THIS font, not the text font.
-    // This is also what numberWidthNeeded() measures, so the automatic
-    // gutter width follows the gutter font, not the file font.
     {
         const QByteArray gfam = m_cfg.gutterFontFamily.toUtf8();
         sci(SCI_STYLESETFONT, STYLE_LINENUMBER, reinterpret_cast<intptr_t>(gfam.constData()));
         sci(SCI_STYLESETSIZE, STYLE_LINENUMBER, m_cfg.gutterFontSize);
     }
-    // If the gutter font size changed (Preferences), scale every dragged
-    // width by the same factor, so a fold box cropped to half at size 10
-    // stays cropped to half at size 20 (16px), and the numbers keep their
-    // relative width. The baseline fold width itself comes from foldWidth().
     if (m_lastGutterFontSize > 0 && m_lastGutterFontSize != m_cfg.gutterFontSize) {
         const double f = double(m_cfg.gutterFontSize) / double(m_lastGutterFontSize);
         m_userMarginPx  = qBound(0, qRound(m_userMarginPx * f), 400);
@@ -418,7 +428,14 @@ void MainWindow::preferences()
 {
     PreferencesDialog dlg(m_cfg, this);
     if (dlg.exec() != QDialog::Accepted) return;
+    const int oldDefault = m_cfg.gutterDefaultWidth;
     dlg.apply(m_cfg);
     m_cfg.save();
     applyStyles();
+    if (m_cfg.gutterDefaultWidth != oldDefault) {
+        // The default changed: it becomes the current width immediately,
+        // discarding any session drag. If it didn't change, the session drag survives.
+        applyGutterDefaultWidth();
+        updateLineMargin(true);
+    }
 }

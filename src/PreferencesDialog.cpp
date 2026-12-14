@@ -10,7 +10,6 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent)
     : QDialog(parent)
 {
     setWindowTitle(tr("Preferences"));
-
     m_font = new QFontComboBox(this);
     m_font->setCurrentFont(QFont(cfg.fontFamily));
     m_size = new QSpinBox(this);
@@ -22,19 +21,25 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent)
     m_gutterSize = new QSpinBox(this);
     m_gutterSize->setRange(4, 96);
     m_gutterSize->setValue(cfg.gutterFontSize);
+    // -1 = Automatic: fit the line numbers (and the scaled fold strip).
+    // Otherwise the TOTAL gutter width (numbers + fold) in px, loaded on every launch.
+    m_gutterDefaultWidth = new QSpinBox(this);
+    m_gutterDefaultWidth->setRange(-1, 416);
+    m_gutterDefaultWidth->setSpecialValueText(tr("Automatic"));
+    m_gutterDefaultWidth->setSuffix(tr(" px"));
+    m_gutterDefaultWidth->setValue(cfg.gutterDefaultWidth);
 
     auto *textForm = new QFormLayout;
     textForm->addRow(tr("Font:"), m_font);
     textForm->addRow(tr("Size:"), m_size);
-
     auto *gutterForm = new QFormLayout;
     gutterForm->addRow(tr("Font:"), m_gutterFont);
     gutterForm->addRow(tr("Size:"), m_gutterSize);
+    gutterForm->addRow(tr("Default width:"), m_gutterDefaultWidth);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-
     auto *lay = new QVBoxLayout(this);
     lay->addWidget(new QLabel(tr("Text (opened file):")));
     lay->addLayout(textForm);
@@ -49,4 +54,5 @@ void PreferencesDialog::apply(Config &cfg) const
     cfg.fontSize   = m_size->value();
     cfg.gutterFontFamily = m_gutterFont->currentFont().family();
     cfg.gutterFontSize   = m_gutterSize->value();
+    cfg.gutterDefaultWidth = m_gutterDefaultWidth->value();
 }
