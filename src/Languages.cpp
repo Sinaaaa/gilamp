@@ -121,13 +121,12 @@ static const StyleMap kPerl[] = {
 };
 static const StyleMap kPowerShell[] = {
     {SCE_POWERSHELL_COMMENT, Comment}, {SCE_POWERSHELL_COMMENTSTREAM, Comment},
-    {SCE_POWERSHELL_STRING, String},
-    {SCE_POWERSHELL_CHARACTER, String}, {SCE_POWERSHELL_NUMBER, Number},
-    {SCE_POWERSHELL_VARIABLE, Special}, {SCE_POWERSHELL_OPERATOR, Operator},
-    {SCE_POWERSHELL_IDENTIFIER, Default}, {SCE_POWERSHELL_KEYWORD, Keyword},
-    {SCE_POWERSHELL_CMDLET, Keyword2}, {SCE_POWERSHELL_ALIAS, Keyword2},
-    {SCE_POWERSHELL_FUNCTION, Special}, {SCE_POWERSHELL_HERE_STRING, String},
-    {SCE_POWERSHELL_HERE_CHARACTER, String},
+    {SCE_POWERSHELL_STRING, String}, {SCE_POWERSHELL_CHARACTER, String},
+    {SCE_POWERSHELL_NUMBER, Number}, {SCE_POWERSHELL_VARIABLE, Special},
+    {SCE_POWERSHELL_OPERATOR, Operator}, {SCE_POWERSHELL_IDENTIFIER, Default},
+    {SCE_POWERSHELL_KEYWORD, Keyword}, {SCE_POWERSHELL_CMDLET, Keyword2},
+    {SCE_POWERSHELL_ALIAS, Keyword2}, {SCE_POWERSHELL_FUNCTION, Special},
+    {SCE_POWERSHELL_HERE_STRING, String}, {SCE_POWERSHELL_HERE_CHARACTER, String},
 };
 static const StyleMap kBatch[] = {
     {SCE_BAT_COMMENT, Comment}, {SCE_BAT_WORD, Keyword}, {SCE_BAT_LABEL, Special},
@@ -145,9 +144,6 @@ static const StyleMap kMarkup[] = {   // hypertext + xml share the SCE_H_* style
     {SCE_H_NUMBER, Number}, {SCE_H_DOUBLESTRING, String}, {SCE_H_SINGLESTRING, String},
     {SCE_H_COMMENT, Comment}, {SCE_H_ENTITY, Special}, {SCE_H_CDATA, String},
     {SCE_H_XMLSTART, Preproc}, {SCE_H_XMLEND, Preproc}, {SCE_H_DOUBLESTRING, String},
-    {SCE_HPHP_DEFAULT, Default}, {SCE_HPHP_SIMPLESTRING, String}, {SCE_HPHP_HSTRING, String},
-    {SCE_HPHP_NUMBER, Number}, {SCE_HPHP_WORD, Keyword}, {SCE_HPHP_VARIABLE, Special},
-    {SCE_HPHP_COMMENT, Comment}, {SCE_HPHP_COMMENTLINE, Comment}, {SCE_HPHP_OPERATOR, Operator},
 };
 
 // ------------------------------------------------------------------ keywords
@@ -192,57 +188,19 @@ static const char *kLuaBuiltins =
     "rawequal rawget rawset require select setmetatable tonumber tostring type xpcall "
     "coroutine debug io math os package string table utf8";
 static const char *kLuaConsts = "_G _VERSION self";
-static const char *kGoKw =
-    "break case chan const continue default defer else fallthrough for func go goto if import interface "
-    "map package range return select struct switch type var";
-static const char *kGoTypes =
-    "bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string "
-    "uint uint8 uint16 uint32 uint64 uintptr";
-static const char *kSwiftKw =
-    "associatedtype class deinit enum extension fileprivate func import init inout internal let open "
-    "operator private precedencegroup protocol public rethrows static struct subscript typealias var "
-    "break case catch continue default defer do else fallthrough for guard if in repeat return throw "
-    "switch where while as false is nil self Self super throws true try";
-static const char *kKotlinKw =
-    "as break class continue do else false for fun if in interface is null object package return super "
-    "this throw true try typealias typeof val var when while by catch constructor delegate dynamic "
-    "final get import init out private protected public set where data sealed crossinline noinline reified";
-static const char *kDartKw =
-    "abstract as assert async await break case catch class const continue covariant default deferred do "
-    "dynamic else enum export extends extension external factory false final finally for Function get "
-    "hide if implements import in interface is late library mixin new null of on operator part required "
-    "rethrow return set show static super switch sync this throw true try type typedef var void while with yield";
-static const char *kScalaKw =
-    "abstract case catch class def do else extends false final finally for forSome if implicit import lazy "
-    "match new null object override package private protected return sealed super this throw trait try "
-    "true type val var while with yield";
-static const char *kPhpKw =
-    "abstract and array as break callable case catch class clone const continue declare default do else "
-    "elseif enddeclare endfor endforeach endif endswitch endwhile extends final finally fn for foreach "
-    "function global goto if implements include include_once instanceof insteadof interface isset list "
-    "match namespace new or print private protected public readonly require require_once return static "
-    "switch throw trait try unset use var while xor yield from echo";
-static const char *kSqlKw =
-    "select from where insert into update delete create table drop alter join left right inner outer full "
-    "cross on group by order having limit offset distinct as and or not null primary key foreign "
-    "references index view trigger procedure function begin commit rollback transaction union all case "
-    "when then else end exists between like in is values set";
-static const char *kRubyKw =
-    "alias and begin BEGIN break case class def defined do else elsif end END ensure false for if in "
-    "module next nil not or redo rescue retry return self super then true undef unless until when while yield";
-static const char *kRubyBuiltins =
-    "puts print p require require_relative attr_accessor attr_reader attr_writer include extend prepend "
-    "lambda proc loop raise frozen";
-static const char *kPerlKw =
-    "sub my our local use package print say if else elsif unless while until for foreach given when "
-    "default continue last next redo return goto die warn open close chomp chop split join push pop shift "
-    "unshift keys values each exists delete defined undef bless tied tie scalar wantarray";
-static const char *kPowerShellKw =
-    "begin break catch class continue data do dynamicparam else elseif end enum exit filter finally for "
-    "foreach from function hidden if in inlinescript invoke local param parallel process return "
-    "sequence static switch throw trap try until using while workflow";
-static const char *kBatchKw =
-    "echo rem set if for goto call exit pause shift cd dir cls copy del move ren type";
+static const char *kGoKw = "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var";
+static const char *kGoTypes = "bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr";
+static const char *kSwiftKw = "associatedtype class deinit enum extension fileprivate func import init inout internal let open operator private precedencegroup protocol public rethrows static struct subscript typealias var break case catch continue default defer do else fallthrough for guard if in repeat return throw switch where while as false is nil self Self super throws true try";
+static const char *kKotlinKw = "as break class continue do else false for fun if in interface is null object package return super this throw true try typealias typeof val var when while by catch constructor delegate dynamic final get import init out private protected public set where data sealed crossinline noinline reified";
+static const char *kDartKw = "abstract as assert async await break case catch class const continue covariant default deferred do dynamic else enum export extends extension external factory false final finally for Function get hide if implements import in interface is late library mixin new null of on operator part required rethrow return set show static super switch sync this throw true try type typedef var void while with yield";
+static const char *kScalaKw = "abstract case catch class def do else extends false final finally for forSome if implicit import lazy match new null object override package private protected return sealed super this throw trait try true type val var while with yield";
+static const char *kPhpKw = "abstract and array as break callable case catch class clone const continue declare default do else elseif enddeclare endfor endforeach endif endswitch endwhile extends final finally fn for foreach function global goto if implements include include_once instanceof insteadof interface isset list match namespace new or print private protected public readonly require require_once return static switch throw trait try unset use var while xor yield from echo";
+static const char *kSqlKw = "select from where insert into update delete create table drop alter join left right inner outer full cross on group by order having limit offset distinct as and or not null primary key foreign references index view trigger procedure function begin commit rollback transaction union all case when then else end exists between like in is values set";
+static const char *kRubyKw = "alias and begin BEGIN break case class def defined do else elsif end END ensure false for if in module next nil not or redo rescue retry return self super then true undef unless until when while yield";
+static const char *kRubyBuiltins = "puts print p require require_relative attr_accessor attr_reader attr_writer include extend prepend lambda proc loop raise frozen";
+static const char *kPerlKw = "sub my our local use package print say if else elsif unless while until for foreach given when default continue last next redo return goto die warn open close chomp chop split join push pop shift unshift keys values each exists delete defined undef bless tied tie scalar wantarray";
+static const char *kPowerShellKw = "begin break catch class continue data do dynamicparam else elseif end enum exit filter finally for foreach from function hidden if in inlinescript invoke local param parallel process return sequence static switch throw trap try until using while workflow";
+static const char *kBatchKw = "echo rem set if for goto call exit pause shift cd dir cls copy del move ren type";
 static const char *kJsonKw = "true false null";
 static const char *kYamlKw = "true false yes no on off null";
 static const char *kCMakeCmds =

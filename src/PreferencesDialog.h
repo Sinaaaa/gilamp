@@ -9,9 +9,6 @@ public:
     explicit PreferencesDialog(const Config &cfg, QWidget *parent = nullptr);
     void apply(Config &cfg) const;
 private:
-    QFontComboBox *m_font;
-    QSpinBox      *m_size;
-    QFontComboBox *m_gutterFont;
-    QSpinBox      *m_gutterSize;
-    QSpinBox      *m_gutterDefaultWidth;
+    QFontComboBox *m_font; QSpinBox *m_size;
+    QFontComboBox *m_gutterFont; QSpinBox *m_gutterSize; QSpinBox *m_gutterDefaultWidth;
 };

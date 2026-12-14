@@ -6,6 +6,7 @@
 #include <QAction>
 #include <QCloseEvent>
 #include <QFile>
+#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMenuBar>
@@ -86,27 +87,18 @@ intptr_t MainWindow::sci(unsigned msg, uintptr_t w, intptr_t l) const
 }
 
 int MainWindow::foldWidth() const
-{
-    return qBound(6, qRound(kFoldWidth * m_cfg.gutterFontSize / 10.0), 96);  // 10 -> 16, 20 -> 32, 5 -> 8
-}
-
+{ return qBound(6, qRound(kFoldWidth * m_cfg.gutterFontSize / 10.0), 96); }
 void MainWindow::applyGutterDefaultWidth()
 {
-    // The persisted default becomes the session state. A drag later overrides
-    // it for this session only -- it never writes back to m_cfg.
     m_gutterHidden = false;
-    if (m_cfg.gutterDefaultWidth < 0) {
-        m_userMarginSet = false;
-        m_userMarginPx = 0;
-        m_userFoldPx = foldWidth();
-    } else {
+    if (m_cfg.gutterDefaultWidth < 0) { m_userMarginSet = false; m_userMarginPx = 0; m_userFoldPx = foldWidth(); }
+    else {
         const int total = qBound(0, m_cfg.gutterDefaultWidth, 416);
-        m_userFoldPx   = std::min(total, foldWidth());   // fold cropped first, like butter
+        m_userFoldPx = std::min(total, foldWidth());
         m_userMarginPx = qBound(0, total - m_userFoldPx, 400);
         m_userMarginSet = true;
     }
 }
-
 void MainWindow::setupMargins()
 {
     // 0: line numbers (right-aligned by Scintilla), 1: unused, 2: fold strip
@@ -143,67 +135,38 @@ void MainWindow::setupMargins()
     // fold levels for the whole file are known shortly after opening.
     sci(SCI_SETIDLESTYLING, SC_IDLESTYLING_AFTERVISIBLE);
 
-    // Invisible 4px strip on the gutter's right edge: drag to resize / hide.
-    // Launch state is the DEFAULT width setting (applied above); the last drag is not restored.
-    // Launch state comes from the DEFAULT width setting, not from the last drag.
-    // Dragging / hiding later only touches in-memory members.
+    // Launch state is the DEFAULT width setting; the last drag is never restored.
     m_lastGutterFontSize = m_cfg.gutterFontSize;
     applyGutterDefaultWidth();
-    m_grip = new MarginGrip(m_ed);   // NOT viewport(): viewport scrolls, m_ed does not
+    m_grip = new MarginGrip(m_ed);
     m_ed->installEventFilter(this);
     m_ed->viewport()->installEventFilter(this);
     connect(m_grip, &MarginGrip::dragStarted, this, [this]{ m_draggingGrip = true; m_hasPendingEdge = false; m_pendingEdgeX = -1; });
     connect(m_grip, &MarginGrip::dragFinished, this, [this]{
         m_draggingGrip = false;
         if (m_hasPendingEdge) {
-            const int total = m_pendingEdgeX;
-            m_hasPendingEdge = false;
-            const int curTotal = m_gutterHidden ? 0
-                : int(sci(SCI_GETMARGINWIDTHN, 0)) + int(sci(SCI_GETMARGINWIDTHN, 2));
-            const bool sameSpot = (m_gutterHidden && total <= 6)
-                || (!m_gutterHidden && std::abs(total - curTotal) <= 1);
+            const int total = m_pendingEdgeX; m_hasPendingEdge = false;
+            const int curTotal = m_gutterHidden ? 0 : int(sci(SCI_GETMARGINWIDTHN, 0)) + int(sci(SCI_GETMARGINWIDTHN, 2));
+            const bool sameSpot = (m_gutterHidden && total <= 6) || (!m_gutterHidden && std::abs(total - curTotal) <= 1);
             if (!sameSpot) {
                 const int base = foldWidth();
                 if (m_gutterHidden) {
-                    if (total > base) {
-                        m_gutterHidden = false;
-                        m_userFoldPx   = std::min(total, base);
-                        m_userMarginPx = qBound(0, total - m_userFoldPx, 400);
-                        m_userMarginSet = true;
-                    }
+                    if (total > base) { m_gutterHidden = false; m_userFoldPx = std::min(total, base); m_userMarginPx = qBound(0, total - m_userFoldPx, 400); m_userMarginSet = true; }
                 } else if (total <= 6) {
                     m_preHideMarginPx = m_userMarginSet ? m_userMarginPx : numberWidthNeeded();
-                    m_preHideFoldPx  = m_userMarginSet ? m_userFoldPx : base;
-                    m_gutterHidden = true;
-                } else {
-                    m_userFoldPx   = std::min(total, base);
-                    m_userMarginPx = qBound(0, total - m_userFoldPx, 400);
-                    m_userMarginSet = true;
-                }
+                    m_preHideFoldPx = m_userMarginSet ? m_userFoldPx : base; m_gutterHidden = true;
+                } else { m_userFoldPx = std::min(total, base); m_userMarginPx = qBound(0, total - m_userFoldPx, 400); m_userMarginSet = true; }
                 updateLineMargin(true);
             }
         }
-        // No m_cfg.save() here: a drag is a session override, it must not
-        // overwrite the default width setting.
         positionGrip();
     });
     connect(m_grip, &MarginGrip::doubleClicked, this, [this]{
-        if (m_gutterHidden) {
-            m_gutterHidden = false;
-            m_userMarginPx = m_preHideMarginPx > 0 ? m_preHideMarginPx : numberWidthNeeded();
-            m_userFoldPx   = m_preHideFoldPx > 0 ? m_preHideFoldPx : foldWidth();
-            m_userMarginSet = true;
-        } else {
-            m_preHideMarginPx = m_userMarginSet ? m_userMarginPx : numberWidthNeeded();
-            m_preHideFoldPx  = m_userMarginSet ? m_userFoldPx : foldWidth();
-            m_gutterHidden = true;
-        }
+        if (m_gutterHidden) { m_gutterHidden = false; m_userMarginPx = m_preHideMarginPx > 0 ? m_preHideMarginPx : numberWidthNeeded(); m_userFoldPx = m_preHideFoldPx > 0 ? m_preHideFoldPx : foldWidth(); m_userMarginSet = true; }
+        else { m_preHideMarginPx = m_userMarginSet ? m_userMarginPx : numberWidthNeeded(); m_preHideFoldPx = m_userMarginSet ? m_userFoldPx : foldWidth(); m_gutterHidden = true; }
         updateLineMargin(true);
     });
-    connect(m_grip, &MarginGrip::dragged, this, [this](int parentX) {
-        m_pendingEdgeX = parentX - m_ed->viewport()->x();
-        m_hasPendingEdge = true;
-    });
+    connect(m_grip, &MarginGrip::dragged, this, [this](int parentX) { m_pendingEdgeX = parentX - m_ed->viewport()->x(); m_hasPendingEdge = true; });
 }
 
 void MainWindow::positionGrip()
@@ -211,14 +174,12 @@ void MainWindow::positionGrip()
     if (!m_grip || m_draggingGrip) return;
     int edge = 0;
     for (int m = 0; m < 3; ++m) edge += int(sci(SCI_GETMARGINWIDTHN, m));
-    m_grip->setEdge(m_ed->viewport()->x() + edge, m_ed->viewport()->y(),
-                     m_ed->viewport()->height());
+    m_grip->setEdge(m_ed->viewport()->x() + edge, m_ed->viewport()->y(), m_ed->viewport()->height());
 }
 
 bool MainWindow::eventFilter(QObject *o, QEvent *e)
 {
-    if (m_ed && (o == m_ed || o == m_ed->viewport()) && e->type() == QEvent::Resize)
-        positionGrip();
+    if (m_ed && (o == m_ed || o == m_ed->viewport()) && e->type() == QEvent::Resize) positionGrip();
     return QMainWindow::eventFilter(o, e);
 }
 
@@ -241,21 +202,17 @@ void MainWindow::applyStyles()
     sci(SCI_SETCARETFORE, bgr(fg));
     sci(SCI_STYLECLEARALL);
 
-    // Gutter font: line numbers render in THIS font, not the text font.
-    {
-        const QByteArray gfam = m_cfg.gutterFontFamily.toUtf8();
-        sci(SCI_STYLESETFONT, STYLE_LINENUMBER, reinterpret_cast<intptr_t>(gfam.constData()));
-        sci(SCI_STYLESETSIZE, STYLE_LINENUMBER, m_cfg.gutterFontSize);
-    }
+    { const QByteArray gfam = m_cfg.gutterFontFamily.toUtf8();
+      sci(SCI_STYLESETFONT, STYLE_LINENUMBER, reinterpret_cast<intptr_t>(gfam.constData()));
+      sci(SCI_STYLESETSIZE, STYLE_LINENUMBER, m_cfg.gutterFontSize); }
     if (m_lastGutterFontSize > 0 && m_lastGutterFontSize != m_cfg.gutterFontSize) {
         const double f = double(m_cfg.gutterFontSize) / double(m_lastGutterFontSize);
-        m_userMarginPx  = qBound(0, qRound(m_userMarginPx * f), 400);
-        m_userFoldPx    = qBound(0, qRound(m_userFoldPx * f), 96);
+        m_userMarginPx = qBound(0, qRound(m_userMarginPx * f), 400);
+        m_userFoldPx = qBound(0, qRound(m_userFoldPx * f), 96);
         m_preHideMarginPx = qBound(0, qRound(m_preHideMarginPx * f), 400);
-        m_preHideFoldPx   = qBound(0, qRound(m_preHideFoldPx * f), 96);
+        m_preHideFoldPx = qBound(0, qRound(m_preHideFoldPx * f), 96);
     }
     m_lastGutterFontSize = m_cfg.gutterFontSize;
-
     // Line number margin
     sci(SCI_STYLESETFORE, STYLE_LINENUMBER, bgr(pal.color(QPalette::PlaceholderText)));
     sci(SCI_STYLESETBACK, STYLE_LINENUMBER, bgr(pal.color(QPalette::Window)));
@@ -368,11 +325,23 @@ void MainWindow::newFile()
     updateTitle();
 }
 
+// Hidden files/folders ALWAYS shown. Stack dialog on purpose: a heap dialog
+// deleted on close would be a use-after-free after exec() returns.
+static void setupHiddenFileDialog(QFileDialog &dlg, const QString &title, const QString &startPath, QFileDialog::FileMode mode)
+{
+    dlg.setWindowTitle(title);
+    dlg.setDirectory(startPath);
+    dlg.setOption(QFileDialog::DontUseNativeDialog);
+    dlg.setFileMode(mode);
+    dlg.setFilter(QDir::Files | QDir::AllDirs | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    dlg.setViewMode(QFileDialog::Detail);
+}
 void MainWindow::openFile()
 {
     if (!m_ed || !maybeSave()) return;
-    const QString p = QFileDialog::getOpenFileName(this, tr("Open"));
-    if (!p.isEmpty()) openPath(p);
+    QFileDialog dlg(this);
+    setupHiddenFileDialog(dlg, tr("Open"), m_path.isEmpty() ? QDir::homePath() : QFileInfo(m_path).absolutePath(), QFileDialog::ExistingFile);
+    if (dlg.exec() == QDialog::Accepted && !dlg.selectedFiles().isEmpty()) openPath(dlg.selectedFiles().constFirst());
 }
 
 bool MainWindow::openPath(const QString &path)
@@ -401,8 +370,11 @@ bool MainWindow::save()   { return m_path.isEmpty() ? saveAs() : saveTo(m_path);
 
 bool MainWindow::saveAs()
 {
-    const QString p = QFileDialog::getSaveFileName(this, tr("Save As"), m_path);
-    return !p.isEmpty() && saveTo(p);
+    QFileDialog dlg(this);
+    setupHiddenFileDialog(dlg, tr("Save As"), m_path.isEmpty() ? QDir::homePath() : m_path, QFileDialog::AnyFile);
+    dlg.setAcceptMode(QFileDialog::AcceptSave);
+    if (dlg.exec() != QDialog::Accepted || dlg.selectedFiles().isEmpty()) return false;
+    return saveTo(dlg.selectedFiles().constFirst());
 }
 
 bool MainWindow::saveTo(const QString &path)
@@ -432,10 +404,5 @@ void MainWindow::preferences()
     dlg.apply(m_cfg);
     m_cfg.save();
     applyStyles();
-    if (m_cfg.gutterDefaultWidth != oldDefault) {
-        // The default changed: it becomes the current width immediately,
-        // discarding any session drag. If it didn't change, the session drag survives.
-        applyGutterDefaultWidth();
-        updateLineMargin(true);
-    }
+    if (m_cfg.gutterDefaultWidth != oldDefault) { applyGutterDefaultWidth(); updateLineMargin(true); }
 }

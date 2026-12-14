@@ -5,11 +5,6 @@
 #include <QWidget>
 #include <algorithm>
 #include <cmath>
-// Invisible 4px drag strip centred on the right edge of the gutter.
-// Dragged width / hidden state are session-only (never written to disk).
-// The DEFAULT width is a setting and IS loaded every launch.
-// Child of m_ed, NOT of m_ed->viewport() (viewport scrolls, m_ed does not).
-// Drag-the-bar, snap-on-release; fold strip cropped like butter; double-click deferred to release.
 class MarginGrip : public QWidget {
     Q_OBJECT
 public:
@@ -51,17 +46,12 @@ protected:
         m_drag = true; m_dragMoved = false; m_sawDoubleClick = false;
         m_pressPos = e->position().toPoint();
         m_dx = m_edgeLocal - int(e->position().x());
-        grabMouse();
-        emit dragStarted();
-        update();
-        e->accept();
+        grabMouse(); emit dragStarted(); update(); e->accept();
     }
     void mouseMoveEvent(QMouseEvent *e) override
     {
         if (m_drag && (e->buttons() & Qt::LeftButton)) {
-            if (std::abs(e->position().x() - m_pressPos.x()) > 3
-                    || std::abs(e->position().y() - m_pressPos.y()) > 3)
-                m_dragMoved = true;
+            if (std::abs(e->position().x() - m_pressPos.x()) > 3 || std::abs(e->position().y() - m_pressPos.y()) > 3) m_dragMoved = true;
             const int edge = mapToParent(e->position().toPoint()).x() + m_dx;
             const int x = std::max(0, edge - kHit / 2);
             if (x != geometry().x()) { m_edgeLocal = edge - x; setGeometry(x, m_y, kHit, m_height); update(); }
@@ -71,10 +61,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent *e) override
     {
         if (!m_drag) return;
-        m_drag = false;
-        releaseMouse();
-        m_hover = false;
-        update();
+        m_drag = false; releaseMouse(); m_hover = false; update();
         if (m_sawDoubleClick && !m_dragMoved) { m_sawDoubleClick = false; emit doubleClicked(); }
         else emit dragFinished();
         e->accept();

@@ -4,21 +4,14 @@
 #include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
-
 QString Config::path()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-           + QStringLiteral("/Gilamp/gilamp.conf");
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/Gilamp/gilamp.conf");
 }
-
 void Config::load()
 {
     const QString p = path();
-    if (!QFile::exists(p)) {
-        QDir().mkpath(QFileInfo(p).absolutePath());
-        save();
-        return;
-    }
+    if (!QFile::exists(p)) { QDir().mkpath(QFileInfo(p).absolutePath()); save(); return; }
     QSettings s(p, QSettings::IniFormat);
     fontFamily = s.value(QStringLiteral("Font/family"), fontFamily).toString();
     fontSize   = qBound(4, s.value(QStringLiteral("Font/size"), fontSize).toInt(), 96);
@@ -26,7 +19,6 @@ void Config::load()
     gutterFontSize   = qBound(4, s.value(QStringLiteral("Gutter/fontSize"), gutterFontSize).toInt(), 96);
     gutterDefaultWidth = qBound(-1, s.value(QStringLiteral("Gutter/defaultWidth"), gutterDefaultWidth).toInt(), 416);
 }
-
 void Config::save() const
 {
     QDir().mkpath(QFileInfo(path()).absolutePath());
