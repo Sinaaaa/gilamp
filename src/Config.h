@@ -6,6 +6,8 @@ struct Config {
     QString gutterFontFamily = QStringLiteral("Monospace");
     int     gutterFontSize   = 10;
     int     gutterDefaultWidth = -1;
+    QString menuFontFamily = QStringLiteral("Sans Serif");
+    int     menuFontSize = 11;
     static QString path();
     void load();
     void save() const;

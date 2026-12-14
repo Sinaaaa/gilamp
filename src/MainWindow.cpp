@@ -29,25 +29,21 @@ MainWindow::MainWindow(const QString &initialFile)
     resize(900, 650);
 
     // --- Menus (cheap; built before first show). Actions no-op until editor exists. ---
-    QMenu *file = menuBar()->addMenu(tr("&File"));
-    file->addAction(tr("&New"),        QKeySequence::New,    this, &MainWindow::newFile);
-    file->addAction(tr("&Open..."),    QKeySequence::Open,   this, &MainWindow::openFile);
-    file->addAction(tr("&Save"),       QKeySequence::Save,   this, &MainWindow::save);
-    file->addAction(tr("Save &As..."), QKeySequence::SaveAs, this, &MainWindow::saveAs);
-    file->addSeparator();
-    file->addAction(tr("&Quit"),       QKeySequence::Quit,   this, &QWidget::close);
+    QMenu *file = menuBar()->addMenu(tr("File"));
+    file->addAction(tr("New"),        QKeySequence::New,    this, &MainWindow::newFile);
+    file->addAction(tr("Open..."),    QKeySequence::Open,   this, &MainWindow::openFile);
+    file->addAction(tr("Save"),       QKeySequence::Save,   this, &MainWindow::save);
+    file->addAction(tr("Save As..."), QKeySequence::SaveAs, this, &MainWindow::saveAs);
+    file->addAction(tr("Quit"),       QKeySequence::Quit,   this, &QWidget::close);
 
-    QMenu *edit = menuBar()->addMenu(tr("&Edit"));
-    edit->addAction(tr("&Undo"),       QKeySequence::Undo,      this, [this]{ if (m_ed) sci(SCI_UNDO); });
-    edit->addAction(tr("&Redo"),       QKeySequence::Redo,      this, [this]{ if (m_ed) sci(SCI_REDO); });
-    edit->addSeparator();
-    edit->addAction(tr("Cu&t"),        QKeySequence::Cut,       this, [this]{ if (m_ed) sci(SCI_CUT); });
-    edit->addAction(tr("&Copy"),       QKeySequence::Copy,      this, [this]{ if (m_ed) sci(SCI_COPY); });
-    edit->addAction(tr("&Paste"),      QKeySequence::Paste,     this, [this]{ if (m_ed) sci(SCI_PASTE); });
-    edit->addSeparator();
-    edit->addAction(tr("Select &All"), QKeySequence::SelectAll, this, [this]{ if (m_ed) sci(SCI_SELECTALL); });
-    edit->addSeparator();
-    edit->addAction(tr("&Preferences..."), QKeySequence::Preferences, this, &MainWindow::preferences);
+    QMenu *edit = menuBar()->addMenu(tr("Edit"));
+    edit->addAction(tr("Undo"),       QKeySequence::Undo,      this, [this]{ if (m_ed) sci(SCI_UNDO); });
+    edit->addAction(tr("Redo"),       QKeySequence::Redo,      this, [this]{ if (m_ed) sci(SCI_REDO); });
+    edit->addAction(tr("Cut"),        QKeySequence::Cut,       this, [this]{ if (m_ed) sci(SCI_CUT); });
+    edit->addAction(tr("Copy"),       QKeySequence::Copy,      this, [this]{ if (m_ed) sci(SCI_COPY); });
+    edit->addAction(tr("Paste"),      QKeySequence::Paste,     this, [this]{ if (m_ed) sci(SCI_PASTE); });
+    edit->addAction(tr("Select All"), QKeySequence::SelectAll, this, [this]{ if (m_ed) sci(SCI_SELECTALL); });
+    edit->addAction(tr("Preferences..."), QKeySequence::Preferences, this, &MainWindow::preferences);
 
     updateTitle();
 
@@ -58,6 +54,7 @@ MainWindow::MainWindow(const QString &initialFile)
 void MainWindow::initEditor()
 {
     m_cfg.load();                                   // creates gilamp.conf if missing
+    applyMenuFont();
 
     m_ed = new ScintillaEditBase(this);
     setCentralWidget(m_ed);
@@ -98,6 +95,41 @@ void MainWindow::applyGutterDefaultWidth()
         m_userMarginPx = qBound(0, total - m_userFoldPx, 400);
         m_userMarginSet = true;
     }
+}
+void MainWindow::applyMenuFont()
+{
+    QFont f(m_cfg.menuFontFamily);
+    f.setPointSize(m_cfg.menuFontSize);
+    menuBar()->setFont(f);
+    // Why the previous version broke hover / smeared under the bar:
+    //  * Any stylesheet on QMenu/QMenuBar switches Qt off the native
+    //    style for item states. With no :selected rule defined, there
+    //    was no hover highlight at all.
+    //  * The old stylesheet set padding but NO background, so the bar
+    //    and the popups painted over whatever was underneath them and
+    //    left the smeared band visible under File/Edit when closed.
+    // This stylesheet therefore defines BOTH explicitly, using the
+    // palette so light/dark themes still work:
+    //  * background: palette(window) on bar + menus -> opaque, repaints cleanly.
+    //  * :selected / :pressed -> palette(highlight) + highlighted-text,
+    //    i.e. the same blue hover you had before the stylesheet.
+    //  * :separator -> height 0, so even a leftover separator is invisible.
+    //  * icon/indicator -> 0, so no blank icon gutter on the left.
+    static const char kMenuCss[] =
+        "QMenuBar { background: palette(window); padding: 0px; margin: 0px; border: none; }"
+        "QMenuBar::item { padding: 1px 8px 1px 8px; margin: 0px; background: transparent; }"
+        "QMenuBar::item:selected, QMenuBar::item:pressed { background: palette(highlight); color: palette(highlighted-text); }"
+        "QMenu { background: palette(window); padding: 2px; margin: 0px; border: 1px solid palette(mid); }"
+        "QMenu::item { padding: 2px 14px 2px 8px; margin: 0px; background: transparent; }"
+        "QMenu::item:selected { background: palette(highlight); color: palette(highlighted-text); }"
+        "QMenu::icon { width: 0px; height: 0px; }"
+        "QMenu::indicator { width: 0px; height: 0px; left: 0px; }"
+        "QMenu::separator { height: 0px; margin: 0px; background: transparent; }";
+    menuBar()->setAutoFillBackground(true);
+    menuBar()->setStyleSheet(QLatin1String(kMenuCss));
+    for (QMenu *m : menuBar()->findChildren<QMenu*>()) { m->setFont(f); m->setAutoFillBackground(true); m->setStyleSheet(QLatin1String(kMenuCss)); }
+    menuBar()->updateGeometry();
+    menuBar()->update();
 }
 void MainWindow::setupMargins()
 {
@@ -404,5 +436,6 @@ void MainWindow::preferences()
     dlg.apply(m_cfg);
     m_cfg.save();
     applyStyles();
+    applyMenuFont();
     if (m_cfg.gutterDefaultWidth != oldDefault) { applyGutterDefaultWidth(); updateLineMargin(true); }
 }

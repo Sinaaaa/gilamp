@@ -25,6 +25,7 @@ private:
     void updateLineMargin(bool force = false);
     int  foldWidth() const;
     void applyGutterDefaultWidth();
+    void applyMenuFont();
     void setupMargins();        // line numbers (0), fold strip (2)
     void positionGrip();
     int  numberWidthNeeded() const;
