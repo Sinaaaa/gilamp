@@ -1,0 +1,24 @@
+# Build files
+build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+compile_commands.json
+
+# IDE files
+.idea/
+.vscode/
+*.user
+
+# Compiled binaries
+*.o
+*.a
+*.so
+*.dll
+*.exe
+
+# Temporary files
+*.swp
+*~

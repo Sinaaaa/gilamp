@@ -1,0 +1,35 @@
+#include "Config.h"
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSettings>
+#include <QStandardPaths>
+
+QString Config::path()
+{
+    // Resolves to ~/.config/Gilamp/gilamp.conf (honours XDG_CONFIG_HOME)
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+           + QStringLiteral("/Gilamp/gilamp.conf");
+}
+
+void Config::load()
+{
+    const QString p = path();
+    if (!QFile::exists(p)) {
+        QDir().mkpath(QFileInfo(p).absolutePath());
+        save();
+        return;
+    }
+    QSettings s(p, QSettings::IniFormat);
+    fontFamily = s.value(QStringLiteral("Font/family"), fontFamily).toString();
+    fontSize   = qBound(4, s.value(QStringLiteral("Font/size"), fontSize).toInt(), 96);
+}
+
+void Config::save() const
+{
+    QDir().mkpath(QFileInfo(path()).absolutePath());
+    QSettings s(path(), QSettings::IniFormat);
+    s.setValue(QStringLiteral("Font/family"), fontFamily);
+    s.setValue(QStringLiteral("Font/size"), fontSize);
+    s.sync();
+}
