@@ -25,6 +25,7 @@ private:
     void updateLineMargin(bool force = false);
     void setupMargins();        // line numbers (0), fold strip (2)
     void positionGrip();
+    int  numberWidthNeeded() const;
     bool maybeSave();
     void newFile();
     void openFile();
@@ -37,8 +38,17 @@ private:
 
     ScintillaEditBase *m_ed = nullptr;
     const Languages::Lang *m_lang = nullptr;
-    int     m_marginDigits = 0;
-    int     m_userMarginPx = 0;   // width chosen by dragging (0 = automatic)
+    int     m_lastNeeded = -1;
+    bool    m_gutterHidden = false;   // line numbers + fold strip hidden together
+    static constexpr int kFoldWidth = 16;
+    int     m_userMarginPx = 0;   // line-number margin width chosen by dragging, session-only (never saved)
+    int     m_userFoldPx = 16;    // fold-strip width chosen by dragging; < 16 = cropped into, like butter
+    int     m_preHideFoldPx = 16;  // fold width to restore on double-click / drag-out of hidden state
+    int     m_pendingEdgeX = -1;  // total gutter edge stored during a drag, applied only on release (-1 = none)
+    bool    m_hasPendingEdge = false;
+    bool    m_userMarginSet = false; // true once the user has ever dragged (overrides automatic width)
+    bool    m_draggingGrip = false;  // while true, positionGrip() must not move the grip
+    int     m_preHideMarginPx = 0;   // width to restore on double-click / drag-out of hidden state
     MarginGrip *m_grip = nullptr;
     Config  m_cfg;
     QString m_path;

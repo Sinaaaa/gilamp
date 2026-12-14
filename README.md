@@ -32,8 +32,10 @@ CMake, INI/conf, YAML, Markdown, HTML, XML. Light/dark colours follow the Qt pal
 Highlighting is skipped for files over 8 MB. To add a language, add a style map + a row in `kLangs`.
 
 ## Margins
-- Line numbers (right-aligned) with a drag handle on their right edge: drag it to resize. The width
-  never goes below what the digits need. Not persisted yet.
+- Line numbers (right-aligned) + fold strip form one gutter. Its right edge is a visible 2px line:
+  drag it to resize the numbers column (never narrower than the digits need). Drag it past
+  halfway to the left to hide numbers and fold strip together; drag the line (left edge) back to
+  show them again. Not persisted yet.
 - Fold strip with Geany-style `[+]`/`[-]` boxes and tree lines. Click a box to fold a block into one
   line (` ... `); folded text is still part of the document, so selecting/copying over it includes it.
   Blocks unfold automatically when you edit inside them or jump to a hidden line.

@@ -121,27 +121,81 @@ void MainWindow::setupMargins()
     // fold levels for the whole file are known shortly after opening.
     sci(SCI_SETIDLESTYLING, SC_IDLESTYLING_AFTERVISIBLE);
 
-    // Mouse-resizable line number margin: a thin grip over its right edge
-    m_grip = new MarginGrip(m_ed->viewport());
+    // Invisible 4px strip on the gutter's right edge: drag to resize / hide.
+    // Session-only: starts automatic + visible every launch, never restored from disk.
+    // Gutter starts automatic + visible every launch. Dragging changes only
+    // in-memory members (m_userMarginPx / m_userFoldPx / m_gutterHidden).
+    // Nothing here is read from or written to disk -- deliberately not remembered.
+    m_grip = new MarginGrip(m_ed);   // NOT viewport(): viewport scrolls, m_ed does not
+    m_ed->installEventFilter(this);
     m_ed->viewport()->installEventFilter(this);
-    connect(m_grip, &MarginGrip::dragged, this, [this](int edgeX) {
-        m_userMarginPx = qBound(0, edgeX, 400);
+    connect(m_grip, &MarginGrip::dragStarted, this, [this]{ m_draggingGrip = true; m_hasPendingEdge = false; m_pendingEdgeX = -1; });
+    connect(m_grip, &MarginGrip::dragFinished, this, [this]{
+        m_draggingGrip = false;
+        if (m_hasPendingEdge) {   // snap the gutter to where the bar was dropped, exactly once
+            const int total = m_pendingEdgeX;
+            m_hasPendingEdge = false;
+            const int curTotal = m_gutterHidden ? 0
+                : int(sci(SCI_GETMARGINWIDTHN, 0)) + int(sci(SCI_GETMARGINWIDTHN, 2));
+            // Dropped back (almost) where it was -> nothing changed, skip the relayout.
+            const bool sameSpot = (m_gutterHidden && total <= 6)
+                || (!m_gutterHidden && std::abs(total - curTotal) <= 1);
+            if (!sameSpot) {
+                if (m_gutterHidden) {
+                    if (total > 16) {   // deliberate drag right out of hidden state; jitter near 0 ignored
+                        m_gutterHidden = false;
+                        m_userFoldPx   = std::min(total, kFoldWidth);   // fold cropped first
+                        m_userMarginPx = qBound(0, total - m_userFoldPx, 400);
+                        m_userMarginSet = true;
+                    }
+                } else if (total <= 6) {
+                    m_preHideMarginPx = m_userMarginSet ? m_userMarginPx : numberWidthNeeded();
+                    m_preHideFoldPx  = m_userMarginSet ? m_userFoldPx : kFoldWidth;
+                    m_gutterHidden = true;
+                } else {
+                    m_userFoldPx   = std::min(total, kFoldWidth);
+                    m_userMarginPx = qBound(0, total - m_userFoldPx, 400);
+                    m_userMarginSet = true;
+                }
+                updateLineMargin(true);
+            }
+        }
+        // NOTE: no m_cfg.save() here, ever. Gutter state is session-only.
+        positionGrip();   // no-op if the grip is already exactly there
+    });
+    connect(m_grip, &MarginGrip::doubleClicked, this, [this]{
+        if (m_gutterHidden) {
+            m_gutterHidden = false;
+            m_userMarginPx = m_preHideMarginPx > 0 ? m_preHideMarginPx : numberWidthNeeded();
+            m_userFoldPx   = m_preHideFoldPx > 0 ? m_preHideFoldPx : kFoldWidth;
+            m_userMarginSet = true;
+        } else {
+            m_preHideMarginPx = m_userMarginSet ? m_userMarginPx : numberWidthNeeded();
+            m_preHideFoldPx  = m_userMarginSet ? m_userFoldPx : kFoldWidth;
+            m_gutterHidden = true;
+        }
         updateLineMargin(true);
+    });
+    connect(m_grip, &MarginGrip::dragged, this, [this](int parentX) {
+        // Drag-the-bar: remember where the bar is, do NOT move the gutter yet.
+        m_pendingEdgeX = parentX - m_ed->viewport()->x();
+        m_hasPendingEdge = true;
     });
 }
 
 void MainWindow::positionGrip()
 {
-    if (!m_grip) return;
-    const int w = int(sci(SCI_GETMARGINWIDTHN, 0));
-    m_grip->setGeometry(w - 2, 0, 5, m_ed->viewport()->height());
-    m_grip->raise();
-    m_grip->show();
+    if (!m_grip || m_draggingGrip) return;
+    int edge = 0;
+    for (int m = 0; m < 3; ++m) edge += int(sci(SCI_GETMARGINWIDTHN, m));
+    m_grip->setEdge(m_ed->viewport()->x() + edge, m_ed->viewport()->y(),
+                     m_ed->viewport()->height());
 }
 
 bool MainWindow::eventFilter(QObject *o, QEvent *e)
 {
-    if (m_ed && o == m_ed->viewport() && e->type() == QEvent::Resize)
+    // Resize only: grip is pinned to m_ed, which does not move when scrolling.
+    if (m_ed && (o == m_ed || o == m_ed->viewport()) && e->type() == QEvent::Resize)
         positionGrip();
     return QMainWindow::eventFilter(o, e);
 }
@@ -209,7 +263,7 @@ void MainWindow::applyLexer()
     static const char *const kProps[][2] = {{"fold", "1"}, {"fold.compact", "0"}, {"fold.comment", "1"}, {"fold.html", "1"}};
     for (const auto &kv : kProps)
         sci(SCI_SETPROPERTY, reinterpret_cast<uintptr_t>(kv[0]), reinterpret_cast<intptr_t>(kv[1]));
-    sci(SCI_SETMARGINWIDTHN, 2, m_lang ? 16 : 0);      // fold strip only when there is something to fold
+    updateLineMargin(true);                            // fold strip only when there is something to fold
 }
 
 void MainWindow::setLanguageFor(const QString &path, qint64 size)
@@ -222,16 +276,24 @@ void MainWindow::setLanguageFor(const QString &path, qint64 size)
     applyStyles();
 }
 
+int MainWindow::numberWidthNeeded() const
+{
+    int digits = 3;
+    for (intptr_t n = sci(SCI_GETLINECOUNT); n >= 1000; n /= 10) ++digits;
+    const std::string probe(size_t(digits) + 1, '9');          // one extra digit of padding
+    return int(sci(SCI_TEXTWIDTH, STYLE_LINENUMBER, reinterpret_cast<intptr_t>(probe.c_str())));
+}
+
 void MainWindow::updateLineMargin(bool force)
 {
     if (!m_ed) return;
-    int digits = 3;
-    for (intptr_t n = sci(SCI_GETLINECOUNT); n >= 1000; n /= 10) ++digits;
-    if (!force && digits == m_marginDigits) return;
-    m_marginDigits = digits;
-    const std::string probe(size_t(digits) + 1, '9');          // one extra digit of padding
-    const int needed = int(sci(SCI_TEXTWIDTH, STYLE_LINENUMBER, reinterpret_cast<intptr_t>(probe.c_str())));
-    sci(SCI_SETMARGINWIDTHN, 0, std::max(needed, m_userMarginPx));   // numbers stay right-aligned
+    const int needed = numberWidthNeeded();
+    if (!force && needed == m_lastNeeded) return;
+    m_lastNeeded = needed;
+    const int numW  = m_gutterHidden ? 0 : (m_userMarginSet ? m_userMarginPx : std::max(needed, m_userMarginPx));   // dragged width wins outright: thin widths clip the numbers, as asked
+    const int foldW = (m_lang && !m_gutterHidden) ? (m_userMarginSet ? m_userFoldPx : kFoldWidth) : 0;
+    if (int(sci(SCI_GETMARGINWIDTHN, 0)) != numW) sci(SCI_SETMARGINWIDTHN, 0, numW);
+    if (int(sci(SCI_GETMARGINWIDTHN, 2)) != foldW) sci(SCI_SETMARGINWIDTHN, 2, foldW);
     positionGrip();
 }
 
