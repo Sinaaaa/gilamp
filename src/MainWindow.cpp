@@ -50,6 +50,7 @@ MainWindow::MainWindow(const QString &initialFile)
     edit->addAction(tr("Find..."),        QKeySequence::Find,         this, &MainWindow::showFind);
     edit->addAction(tr("Find Next"),      QKeySequence::FindNext,     this, [this]{ findStep(true); });
     edit->addAction(tr("Find Previous"),  QKeySequence::FindPrevious, this, [this]{ findStep(false); });
+    edit->addAction(tr("Replace..."),     QKeySequence(Qt::CTRL | Qt::Key_H), this, &MainWindow::showReplace);
     edit->addAction(tr("Preferences..."), QKeySequence::Preferences, this, &MainWindow::preferences);
 
     m_split = new QSplitter(Qt::Vertical, this);   // cheap; the editor and results bar are added later
@@ -297,14 +298,19 @@ void MainWindow::applyStyles()
     sci(SCI_SETCARETFORE, bgr(m_theme.caret));
     sci(SCI_SETSELBACK, 1, bgr(m_theme.selection));
     sci(SCI_SETSELFORE, 1, bgr(m_theme.selectionText));
-    // Caret line: a translucent tint, NOT an opaque block. The old code
-    // used alpha 255 with a near-black background, so the line you were
-    // typing on was painted solid and the text vanished into it.
-    // Alpha ~60 over the editor background is the VS Code-style subtle
-    // highlight: you can see where the caret is and still read the text.
-    sci(SCI_SETCARETLINEBACK, bgr(m_theme.alternateBase));
-    sci(SCI_SETCARETLINEVISIBLE, 1);
-    sci(SCI_SETCARETLINEBACKALPHA, 75); // twice as transparent as 150: much less visible
+    // Caret line: the tint is blended into an opaque colour and drawn UNDER the text
+    // (SC_ALPHA_NOALPHA). The old translucent overlay was painted over the glyphs and
+    // dimmed them; this leaves text colours exactly as they are on other lines.
+    {
+        const double k = 0.40;                       // strength of the tint (was ~0.29 as an overlay)
+        const QColor a = m_theme.alternateBase, b0 = m_theme.editorBackground;
+        const QColor mix(qRound(b0.red()   + (a.red()   - b0.red())   * k),
+                         qRound(b0.green() + (a.green() - b0.green()) * k),
+                         qRound(b0.blue()  + (a.blue()  - b0.blue())  * k));
+        sci(SCI_SETCARETLINEBACK, bgr(mix));
+        sci(SCI_SETCARETLINEVISIBLE, 1);
+        sci(SCI_SETCARETLINEBACKALPHA, SC_ALPHA_NOALPHA);
+    }
     sci(SCI_SETCARETLINEFRAME, 0);
 
     // Fold strip: [+]/[-] boxes filled with the editor background, outline/lines in grey
@@ -586,7 +592,12 @@ void MainWindow::findStep(bool forward)
 {
     if (!m_ed) return;
     if (!m_findDlg || m_findDlg->options().text.isEmpty()) { showFind(); return; }
-    const SearchOptions o = m_findDlg->options();
+    findWith(m_findDlg->options(), forward);
+}
+
+bool MainWindow::findWith(const SearchOptions &o, bool forward)
+{
+    if (!m_ed || o.text.isEmpty()) return false;
     const QByteArray pat = searchPattern(o);
     sci(SCI_SETSEARCHFLAGS, searchFlags(o));
     const intptr_t len = sci(SCI_GETLENGTH);
@@ -600,8 +611,9 @@ void MainWindow::findStep(bool forward)
             && sci(SCI_GETTARGETSTART) == from && from < len)
         r = run(from + 1, len);                              // don't get stuck on an empty regex match
     if (r == -1) r = run(forward ? 0 : len, forward ? len : 0);   // wrap around
-    if (r < 0) { QApplication::beep(); return; }
+    if (r < 0) { QApplication::beep(); return false; }
     selectMatch(sci(SCI_GETTARGETSTART), sci(SCI_GETTARGETEND));
+    return true;
 }
 
 void MainWindow::findInDocument()
@@ -641,26 +653,9 @@ void MainWindow::findInDocument()
     }
     QApplication::restoreOverrideCursor();
 
-    if (!m_results) {
-        m_results = new SearchResultsPanel(m_split);
-        m_results->hide();
-        m_split->addWidget(m_results);
-        m_split->setStretchFactor(1, 0);
-        connect(m_results, &SearchResultsPanel::closeRequested, this, [this]{ hideResults(); if (m_ed) m_ed->setFocus(); });
-        connect(m_results, &SearchResultsPanel::resultChosen, this, [this](int line, int col, int n){
-            if (!m_ed || line >= sci(SCI_GETLINECOUNT)) return;
-            const intptr_t s = std::min<intptr_t>(sci(SCI_POSITIONFROMLINE, line) + col, sci(SCI_GETLENGTH));
-            selectMatch(s, std::min<intptr_t>(s + n, sci(SCI_GETLENGTH)));
-            m_ed->setFocus();
-        });
-        applySearchFont();
-    }
+    ensureResults();
     m_results->setResults(o.text, hits, truncated, bad);
-    if (m_results->isHidden()) {                             // bottom third of the window
-        m_results->show();
-        const int h = m_split->height();
-        m_split->setSizes({ h - h / 3, h / 3 });
-    }
+    showResultsBar(m_cfg.searchHeightPct, true);             // % of the window, unless already open
 }
 
 void MainWindow::applySearchFont()
@@ -674,4 +669,129 @@ void MainWindow::applySearchFont()
 void MainWindow::hideResults()
 {
     if (m_results) m_results->hide();
+}
+
+void MainWindow::ensureResults()
+{
+    if (m_results) return;
+    m_results = new SearchResultsPanel(m_split);
+    m_results->hide();
+    m_split->addWidget(m_results);
+    m_split->setStretchFactor(1, 0);
+    connect(m_results, &SearchResultsPanel::closeRequested, this, [this]{ hideResults(); if (m_ed) m_ed->setFocus(); });
+    connect(m_results, &SearchResultsPanel::resultChosen, this, [this](int line, int col, int n){
+        if (!m_ed || line >= sci(SCI_GETLINECOUNT)) return;
+        const intptr_t s = std::min<intptr_t>(sci(SCI_POSITIONFROMLINE, line) + col, sci(SCI_GETLENGTH));
+        selectMatch(s, std::min<intptr_t>(s + n, sci(SCI_GETLENGTH)));
+        m_ed->setFocus();
+    });
+    applySearchFont();
+}
+
+void MainWindow::showResultsBar(int percent, bool onlyIfHidden)
+{
+    if (!m_results) return;
+    // A bar the user dragged down to a sliver counts as "closed" for the next search.
+    if (onlyIfHidden && !m_results->isHidden() && m_results->height() > 30) return;
+    m_results->show();
+    const int h = m_split->height(), bar = h * percent / 100;
+    m_split->setSizes({ h - bar, bar });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Replace
+// ---------------------------------------------------------------------------------------------
+static QByteArray replacementText(const SearchOptions &o, const QString &r)
+{
+    return (o.escapes && !o.regex ? unescapeSeq(r) : r).toUtf8();   // regex: \1.. handled by Scintilla
+}
+
+void MainWindow::showReplace()
+{
+    if (!m_ed) return;
+    if (!m_replDlg) {
+        m_replDlg = new ReplaceDialog(this);
+        connect(m_replDlg, &ReplaceDialog::findNext,           this, [this]{ findWith(m_replDlg->options(), true); });
+        connect(m_replDlg, &ReplaceDialog::replaceOne,         this, &MainWindow::replaceOne);
+        connect(m_replDlg, &ReplaceDialog::replaceInSelection, this, [this]{ replaceAll(true); });
+        connect(m_replDlg, &ReplaceDialog::replaceInDocument,  this, [this]{ replaceAll(false); });
+    }
+    QString seed;                                   // prefill with a short single-line selection
+    const intptr_t a = sci(SCI_GETSELECTIONSTART), b = sci(SCI_GETSELECTIONEND);
+    if (b > a && b - a <= 200) {
+        QByteArray buf(int(b - a) + 1, '\0');
+        sci(SCI_GETSELTEXT, 0, reinterpret_cast<intptr_t>(buf.data()));
+        const QString t = QString::fromUtf8(buf.constData());
+        if (!t.contains(QLatin1Char('\n')) && !t.contains(QLatin1Char('\r'))) seed = t;
+    }
+    m_replDlg->show();
+    m_replDlg->raise();
+    m_replDlg->activateWindow();
+    m_replDlg->focusSearch(seed);
+}
+
+void MainWindow::replaceOne()
+{
+    if (!m_ed || !m_replDlg) return;
+    const SearchOptions o = m_replDlg->options();
+    if (o.text.isEmpty()) return;
+    const QByteArray pat = searchPattern(o);
+    sci(SCI_SETSEARCHFLAGS, searchFlags(o));
+    const intptr_t ss = sci(SCI_GETSELECTIONSTART), se = sci(SCI_GETSELECTIONEND);
+    if (se > ss) {                                   // only replace if the selection IS a match
+        sci(SCI_SETTARGETRANGE, ss, se);
+        const intptr_t r = sci(SCI_SEARCHINTARGET, uintptr_t(pat.size()), reinterpret_cast<intptr_t>(pat.constData()));
+        if (r == ss && sci(SCI_GETTARGETEND) == se) {
+            const QByteArray rep = replacementText(o, m_replDlg->replacement());
+            sci(o.regex ? SCI_REPLACETARGETRE : SCI_REPLACETARGET, uintptr_t(rep.size()), reinterpret_cast<intptr_t>(rep.constData()));
+            const intptr_t endPos = sci(SCI_GETTARGETEND);
+            sci(SCI_SETSEL, endPos, endPos);
+        }
+    }
+    findWith(o, true);
+}
+
+void MainWindow::replaceAll(bool selectionOnly)
+{
+    if (!m_ed || !m_replDlg) return;
+    const SearchOptions o = m_replDlg->options();
+    if (o.text.isEmpty()) return;
+    intptr_t start = 0, end = sci(SCI_GETLENGTH);
+    if (selectionOnly) {
+        start = sci(SCI_GETSELECTIONSTART); end = sci(SCI_GETSELECTIONEND);
+        if (end <= start) { QApplication::beep(); return; }      // nothing selected: keep the dialog open
+    }
+    const QByteArray pat = searchPattern(o), rep = replacementText(o, m_replDlg->replacement());
+    const unsigned repMsg = o.regex ? SCI_REPLACETARGETRE : SCI_REPLACETARGET;
+    sci(SCI_SETSEARCHFLAGS, searchFlags(o));
+
+    int count = 0; bool bad = false;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    sci(SCI_BEGINUNDOACTION);                        // the whole replace is ONE undo step
+    intptr_t pos = start;
+    while (pos <= end) {
+        sci(SCI_SETTARGETRANGE, pos, end);
+        const intptr_t r = sci(SCI_SEARCHINTARGET, uintptr_t(pat.size()), reinterpret_cast<intptr_t>(pat.constData()));
+        if (r == -2) { bad = true; break; }
+        if (r < 0) break;
+        const intptr_t ts = sci(SCI_GETTARGETSTART), te = sci(SCI_GETTARGETEND);
+        const intptr_t n = sci(repMsg, uintptr_t(rep.size()), reinterpret_cast<intptr_t>(rep.constData()));
+        end += n - (te - ts);
+        ++count;
+        pos = ts + n;
+        if (te == ts) { if (pos >= end) break; pos = sci(SCI_POSITIONAFTER, pos); }   // empty match: step over one char
+    }
+    sci(SCI_ENDUNDOACTION);
+    QApplication::restoreOverrideCursor();
+    if (selectionOnly && !bad) sci(SCI_SETSEL, start, end);
+    updateLineMargin();
+
+    m_replDlg->hide();
+    ensureResults();
+    const QString title = tr("Replace \"%1\" with \"%2\"").arg(o.text, m_replDlg->replacement());
+    const QString line = bad ? tr("Invalid regular expression")
+                             : (count == 1 ? tr("1 replacement made") : tr("%1 replacements made").arg(count));
+    m_results->setMessage(title, line);
+    showResultsBar(m_cfg.replaceHeightPct, false);    // short bar, even if it was open at another height
+    if (m_ed) m_ed->setFocus();
 }

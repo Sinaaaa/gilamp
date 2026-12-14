@@ -3,6 +3,8 @@
 #include <QFontComboBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QScrollArea>
+#include <QStyle>
 #include <QSpinBox>
 #include <QVBoxLayout>
 PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDialog(parent)
@@ -19,6 +21,10 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_menuSize = new QSpinBox(this); m_menuSize->setRange(4, 96); m_menuSize->setValue(cfg.menuFontSize);
     m_searchFont = new QFontComboBox(this); m_searchFont->setCurrentFont(QFont(cfg.searchFontFamily));
     m_searchSize = new QSpinBox(this); m_searchSize->setRange(4, 96); m_searchSize->setValue(cfg.searchFontSize);
+    m_searchHeight = new QSpinBox(this); m_searchHeight->setRange(5, 80); m_searchHeight->setSuffix(tr(" %"));
+    m_searchHeight->setValue(cfg.searchHeightPct);
+    m_replaceHeight = new QSpinBox(this); m_replaceHeight->setRange(5, 80); m_replaceHeight->setSuffix(tr(" %"));
+    m_replaceHeight->setValue(cfg.replaceHeightPct);
     m_theme = new ThemeComboBox(this);
     m_theme->addItems(Theme::names());   // builtins until first open; see ThemeComboBox
     m_theme->setCurrentText(cfg.theme);
@@ -27,17 +33,31 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     gutterForm->addRow(tr("Size:"), m_gutterSize); gutterForm->addRow(tr("Default width:"), m_gutterDefaultWidth);
     auto *menuForm = new QFormLayout; menuForm->addRow(tr("Font:"), m_menuFont); menuForm->addRow(tr("Size:"), m_menuSize);
     auto *searchForm = new QFormLayout; searchForm->addRow(tr("Font:"), m_searchFont); searchForm->addRow(tr("Size:"), m_searchSize);
+    searchForm->addRow(tr("Height after search:"), m_searchHeight);
+    searchForm->addRow(tr("Height after replace:"), m_replaceHeight);
     auto *themeForm = new QFormLayout; themeForm->addRow(tr("Theme:"), m_theme);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    auto *lay = new QVBoxLayout(this);
+    auto *content = new QWidget;
+    auto *lay = new QVBoxLayout(content);
     lay->addWidget(new QLabel(tr("Theme:"))); lay->addLayout(themeForm);
     lay->addWidget(new QLabel(tr("Text (opened file):"))); lay->addLayout(textForm);
     lay->addWidget(new QLabel(tr("Gutter (line numbers, fold boxes):"))); lay->addLayout(gutterForm);
     lay->addWidget(new QLabel(tr("Menu (top bar):"))); lay->addLayout(menuForm);
     lay->addWidget(new QLabel(tr("Search bar (results):"))); lay->addLayout(searchForm);
-    lay->addWidget(buttons);
+    // All the settings live in a scroll area capped to roughly the old dialog height, so more
+    // sections can be added without growing the window; OK/Cancel stay pinned underneath.
+    auto *scroll = new QScrollArea(this);
+    scroll->setWidget(content);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setMaximumHeight(440);                   // <- the height cap (pixels)
+    setMinimumWidth(content->sizeHint().width() + style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 12);
+    auto *outer = new QVBoxLayout(this);
+    outer->addWidget(scroll, 1);
+    outer->addWidget(buttons);
 }
 void PreferencesDialog::apply(Config &cfg) const
 {
@@ -46,5 +66,6 @@ void PreferencesDialog::apply(Config &cfg) const
     cfg.gutterDefaultWidth = m_gutterDefaultWidth->value();
     cfg.menuFontFamily = m_menuFont->currentFont().family(); cfg.menuFontSize = m_menuSize->value();
     cfg.searchFontFamily = m_searchFont->currentFont().family(); cfg.searchFontSize = m_searchSize->value();
+    cfg.searchHeightPct = m_searchHeight->value(); cfg.replaceHeightPct = m_replaceHeight->value();
     cfg.theme = m_theme->currentText();
 }

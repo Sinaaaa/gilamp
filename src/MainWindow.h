@@ -7,6 +7,8 @@ class ScintillaEditBase;
 class MarginGrip;
 class QSplitter;
 class SearchDialog;
+class ReplaceDialog;
+struct SearchOptions;
 class SearchResultsPanel;
 namespace Languages { struct Lang; }
 
@@ -47,6 +49,12 @@ private:
     void findStep(bool forward);     // Next / Previous, wraps around
     void findInDocument();           // fill the bottom results bar
     void selectMatch(intptr_t start, intptr_t end);
+    bool findWith(const SearchOptions &o, bool forward);
+    void showReplace();              // Ctrl+H
+    void replaceOne();               // replace current match, then find next
+    void replaceAll(bool selectionOnly);
+    void ensureResults();
+    void showResultsBar(int percent, bool onlyIfHidden);
     void applySearchFont();
     void hideResults();
 
@@ -67,6 +75,7 @@ private:
     MarginGrip *m_grip = nullptr;
     QSplitter *m_split = nullptr;                 // editor on top, results bar below (hidden until used)
     SearchDialog *m_findDlg = nullptr;
+    ReplaceDialog *m_replDlg = nullptr;
     SearchResultsPanel *m_results = nullptr;
     Config  m_cfg;
     Theme   m_theme;
