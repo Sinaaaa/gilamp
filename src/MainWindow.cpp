@@ -1,6 +1,8 @@
 #include "MainWindow.h"
 #include "PreferencesDialog.h"
 #include "Languages.h"
+#include "Theme.h"
+#include <QApplication>
 #include "MarginGrip.h"
 
 #include <QAction>
@@ -54,6 +56,7 @@ MainWindow::MainWindow(const QString &initialFile)
 void MainWindow::initEditor()
 {
     m_cfg.load();                                   // creates gilamp.conf if missing
+    applyTheme();
     applyMenuFont();
 
     m_ed = new ScintillaEditBase(this);
@@ -96,6 +99,36 @@ void MainWindow::applyGutterDefaultWidth()
         m_userMarginSet = true;
     }
 }
+void MainWindow::applyTheme()
+{
+    // Whole window from ONE palette: menu bar, dialogs, editor chrome.
+    // Without this, Qt falls back to the OS light palette for the bar /
+    // dialogs and you get the bright white strips around a dark editor.
+    m_theme = Theme::load(m_cfg.theme);
+    QPalette pal;
+    pal.setColor(QPalette::Window, m_theme.window);
+    pal.setColor(QPalette::WindowText, m_theme.windowText);
+    pal.setColor(QPalette::Base, m_theme.base);
+    pal.setColor(QPalette::AlternateBase, m_theme.alternateBase);
+    pal.setColor(QPalette::Text, m_theme.text);
+    pal.setColor(QPalette::Button, m_theme.button);
+    pal.setColor(QPalette::ButtonText, m_theme.buttonText);
+    pal.setColor(QPalette::Highlight, m_theme.highlight);
+    pal.setColor(QPalette::HighlightedText, m_theme.highlightedText);
+    pal.setColor(QPalette::Mid, m_theme.mid);
+    pal.setColor(QPalette::Midlight, m_theme.midlight);
+    pal.setColor(QPalette::Dark, m_theme.dark);
+    pal.setColor(QPalette::Shadow, m_theme.shadow);
+    pal.setColor(QPalette::Link, m_theme.link);
+    pal.setColor(QPalette::PlaceholderText, m_theme.lineNumber);
+    pal.setColor(QPalette::ToolTipBase, m_theme.window);
+    pal.setColor(QPalette::ToolTipText, m_theme.windowText);
+    qApp->setPalette(pal);
+    setPalette(pal);
+    if (m_ed) { m_ed->setPalette(pal); m_ed->viewport()->setPalette(pal); m_ed->viewport()->setAutoFillBackground(true); }
+    // No Fusion/native white leftovers: the bar paints from the palette.
+    menuBar()->setAutoFillBackground(true);
+}
 void MainWindow::applyMenuFont()
 {
     QFont f(m_cfg.menuFontFamily);
@@ -115,19 +148,22 @@ void MainWindow::applyMenuFont()
     //    i.e. the same blue hover you had before the stylesheet.
     //  * :separator -> height 0, so even a leftover separator is invisible.
     //  * icon/indicator -> 0, so no blank icon gutter on the left.
-    static const char kMenuCss[] =
-        "QMenuBar { background: palette(window); padding: 0px; margin: 0px; border: none; }"
+    QString css = QStringLiteral(
+        "QMenuBar { background: %1; color: %2; padding: 0px; margin: 0px; border: none; }"
         "QMenuBar::item { padding: 1px 8px 1px 8px; margin: 0px; background: transparent; }"
-        "QMenuBar::item:selected, QMenuBar::item:pressed { background: palette(highlight); color: palette(highlighted-text); }"
-        "QMenu { background: palette(window); padding: 2px; margin: 0px; border: 1px solid palette(mid); }"
+        "QMenuBar::item:selected, QMenuBar::item:pressed { background: %3; color: %4; }"
+        "QMenu { background: %1; color: %2; padding: 2px; margin: 0px; border: 1px solid %5; }"
         "QMenu::item { padding: 2px 8px 2px 8px; margin: 0px; background: transparent; }"
-        "QMenu::item:selected { background: palette(highlight); color: palette(highlighted-text); }"
+        "QMenu::item:selected { background: %3; color: %4; }"
         "QMenu::icon { width: 0px; height: 0px; }"
         "QMenu::indicator { width: 0px; height: 0px; left: 0px; }"
-        "QMenu::separator { height: 0px; margin: 0px; background: transparent; }";
+        "QMenu::separator { height: 0px; margin: 0px; background: transparent; }")
+        .arg(m_theme.window.name(), m_theme.windowText.name(), m_theme.highlight.name(),
+             m_theme.highlightedText.name(), m_theme.mid.name());
+    const QString kMenuCss = css;
     menuBar()->setAutoFillBackground(true);
-    menuBar()->setStyleSheet(QLatin1String(kMenuCss));
-    for (QMenu *m : menuBar()->findChildren<QMenu*>()) { m->setFont(f); m->setAutoFillBackground(true); m->setStyleSheet(QLatin1String(kMenuCss)); }
+    menuBar()->setStyleSheet(kMenuCss);
+    for (QMenu *m : menuBar()->findChildren<QMenu*>()) { m->setFont(f); m->setAutoFillBackground(true); m->setStyleSheet(kMenuCss); }
     menuBar()->updateGeometry();
     menuBar()->update();
 }
@@ -222,8 +258,7 @@ void MainWindow::applyStyles()
 {
     if (!m_ed) return;
     const QPalette pal = palette();
-    const bool dark = pal.color(QPalette::Base).lightness() < 128;
-    const QColor fg = pal.color(QPalette::Text), bg = pal.color(QPalette::Base);
+    const QColor fg = m_theme.editorForeground, bg = m_theme.editorBackground;
 
     // Default style first, then CLEARALL propagates it to every other style
     const QByteArray fam = m_cfg.fontFamily.toUtf8();
@@ -246,25 +281,37 @@ void MainWindow::applyStyles()
     }
     m_lastGutterFontSize = m_cfg.gutterFontSize;
     // Line number margin
-    sci(SCI_STYLESETFORE, STYLE_LINENUMBER, bgr(pal.color(QPalette::PlaceholderText)));
-    sci(SCI_STYLESETBACK, STYLE_LINENUMBER, bgr(pal.color(QPalette::Window)));
+    sci(SCI_STYLESETFORE, STYLE_LINENUMBER, bgr(m_theme.lineNumber));
+    sci(SCI_STYLESETBACK, STYLE_LINENUMBER, bgr(m_theme.lineNumberBackground));
+    sci(SCI_SETCARETFORE, bgr(m_theme.caret));
+    sci(SCI_SETSELBACK, 1, bgr(m_theme.selection));
+    sci(SCI_SETSELFORE, 1, bgr(m_theme.selectionText));
+    // Caret line: a translucent tint, NOT an opaque block. The old code
+    // used alpha 255 with a near-black background, so the line you were
+    // typing on was painted solid and the text vanished into it.
+    // Alpha ~60 over the editor background is the VS Code-style subtle
+    // highlight: you can see where the caret is and still read the text.
+    sci(SCI_SETCARETLINEBACK, bgr(m_theme.alternateBase));
+    sci(SCI_SETCARETLINEVISIBLE, 1);
+    sci(SCI_SETCARETLINEBACKALPHA, 60);
+    sci(SCI_SETCARETLINEFRAME, 0);
 
     // Fold strip: [+]/[-] boxes filled with the editor background, outline/lines in grey
-    const intptr_t lineCol = bgr(pal.color(QPalette::PlaceholderText));
+    const intptr_t lineCol = bgr(m_theme.fold);
     for (int m = SC_MARKNUM_FOLDEREND; m <= SC_MARKNUM_FOLDEROPEN; ++m) {
         sci(SCI_MARKERSETFORE, m, bgr(bg));
         sci(SCI_MARKERSETBACK, m, lineCol);
-        sci(SCI_MARKERSETBACKSELECTED, m, bgr(pal.color(QPalette::Highlight)));
+        sci(SCI_MARKERSETBACKSELECTED, m, bgr(m_theme.highlight));
     }
-    sci(SCI_SETFOLDMARGINCOLOUR, 1, bgr(pal.color(QPalette::Window)));
-    sci(SCI_SETFOLDMARGINHICOLOUR, 1, bgr(pal.color(QPalette::Window)));
+    sci(SCI_SETFOLDMARGINCOLOUR, 1, bgr(m_theme.foldBackground));
+    sci(SCI_SETFOLDMARGINHICOLOUR, 1, bgr(m_theme.foldBackground));
     sci(SCI_STYLESETFORE, STYLE_FOLDDISPLAYTEXT, lineCol);
 
     // Language colours
     if (m_lang) {
         for (int i = 0; i < m_lang->nStyles; ++i) {
             const auto &sm = m_lang->styles[i];
-            sci(SCI_STYLESETFORE, sm.style, bgr(Languages::color(sm.cat, dark)));
+            sci(SCI_STYLESETFORE, sm.style, bgr(m_theme.syntax[sm.cat]));
             if (sm.cat == Languages::Comment) sci(SCI_STYLESETITALIC, sm.style, 1);
             if (sm.cat == Languages::Keyword || sm.cat == Languages::Heading) sci(SCI_STYLESETBOLD, sm.style, 1);
         }
@@ -435,6 +482,7 @@ void MainWindow::preferences()
     const int oldDefault = m_cfg.gutterDefaultWidth;
     dlg.apply(m_cfg);
     m_cfg.save();
+    applyTheme();
     applyStyles();
     applyMenuFont();
     if (m_cfg.gutterDefaultWidth != oldDefault) { applyGutterDefaultWidth(); updateLineMargin(true); }

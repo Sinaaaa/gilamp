@@ -41,6 +41,7 @@ add_executable(gilamp
   src/Languages.cpp src/Languages.h
   src/MarginGrip.h
   src/PreferencesDialog.cpp src/PreferencesDialog.h
+  src/Theme.cpp src/Theme.h
   ${SCI_CORE} ${SCI_QT_SRC} ${SCI_QT_HDR})
 
 target_compile_definitions(gilamp PRIVATE SCINTILLA_QT=1 MAKING_LIBRARY=1 _CRT_SECURE_NO_DEPRECATE=1)

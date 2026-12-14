@@ -17,14 +17,19 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_gutterDefaultWidth->setValue(cfg.gutterDefaultWidth);
     m_menuFont = new QFontComboBox(this); m_menuFont->setCurrentFont(QFont(cfg.menuFontFamily));
     m_menuSize = new QSpinBox(this); m_menuSize->setRange(4, 96); m_menuSize->setValue(cfg.menuFontSize);
+    m_theme = new ThemeComboBox(this);
+    m_theme->addItems(Theme::names());   // builtins until first open; see ThemeComboBox
+    m_theme->setCurrentText(cfg.theme);
     auto *textForm = new QFormLayout; textForm->addRow(tr("Font:"), m_font); textForm->addRow(tr("Size:"), m_size);
     auto *gutterForm = new QFormLayout; gutterForm->addRow(tr("Font:"), m_gutterFont);
     gutterForm->addRow(tr("Size:"), m_gutterSize); gutterForm->addRow(tr("Default width:"), m_gutterDefaultWidth);
     auto *menuForm = new QFormLayout; menuForm->addRow(tr("Font:"), m_menuFont); menuForm->addRow(tr("Size:"), m_menuSize);
+    auto *themeForm = new QFormLayout; themeForm->addRow(tr("Theme:"), m_theme);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     auto *lay = new QVBoxLayout(this);
+    lay->addWidget(new QLabel(tr("Theme:"))); lay->addLayout(themeForm);
     lay->addWidget(new QLabel(tr("Text (opened file):"))); lay->addLayout(textForm);
     lay->addWidget(new QLabel(tr("Gutter (line numbers, fold boxes):"))); lay->addLayout(gutterForm);
     lay->addWidget(new QLabel(tr("Menu (top bar):"))); lay->addLayout(menuForm);
@@ -36,4 +41,5 @@ void PreferencesDialog::apply(Config &cfg) const
     cfg.gutterFontFamily = m_gutterFont->currentFont().family(); cfg.gutterFontSize = m_gutterSize->value();
     cfg.gutterDefaultWidth = m_gutterDefaultWidth->value();
     cfg.menuFontFamily = m_menuFont->currentFont().family(); cfg.menuFontSize = m_menuSize->value();
+    cfg.theme = m_theme->currentText();
 }

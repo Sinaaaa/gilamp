@@ -1,6 +1,7 @@
 #pragma once
 #include <QMainWindow>
 #include "Config.h"
+#include "Theme.h"
 
 class ScintillaEditBase;
 class MarginGrip;
@@ -26,6 +27,7 @@ private:
     int  foldWidth() const;
     void applyGutterDefaultWidth();
     void applyMenuFont();
+    void applyTheme();
     void setupMargins();        // line numbers (0), fold strip (2)
     void positionGrip();
     int  numberWidthNeeded() const;
@@ -55,6 +57,7 @@ private:
     int     m_preHideMarginPx = 0;   // width to restore on double-click / drag-out of hidden state
     MarginGrip *m_grip = nullptr;
     Config  m_cfg;
+    Theme   m_theme;
     QString m_path;
     QString m_initialFile;
 };

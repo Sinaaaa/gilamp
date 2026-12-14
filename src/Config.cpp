@@ -19,6 +19,7 @@ void Config::load()
     gutterFontSize   = qBound(4, s.value(QStringLiteral("Gutter/fontSize"), gutterFontSize).toInt(), 96);
     gutterDefaultWidth = qBound(-1, s.value(QStringLiteral("Gutter/defaultWidth"), gutterDefaultWidth).toInt(), 416);
     menuFontFamily = s.value(QStringLiteral("Menu/fontFamily"), menuFontFamily).toString();
+    theme = s.value(QStringLiteral("Theme/theme"), theme).toString();
     menuFontSize = qBound(4, s.value(QStringLiteral("Menu/fontSize"), menuFontSize).toInt(), 96);
 }
 void Config::save() const
@@ -32,5 +33,6 @@ void Config::save() const
     s.setValue(QStringLiteral("Gutter/defaultWidth"), gutterDefaultWidth);
     s.setValue(QStringLiteral("Menu/fontFamily"), menuFontFamily);
     s.setValue(QStringLiteral("Menu/fontSize"), menuFontSize);
+    s.setValue(QStringLiteral("Theme/theme"), theme);
     s.sync();
 }

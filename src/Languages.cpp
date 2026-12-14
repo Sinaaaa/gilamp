@@ -20,7 +20,7 @@ static const StyleMap kCpp[] = {
 static const StyleMap kPython[] = {
     {SCE_P_COMMENTLINE, Comment}, {SCE_P_COMMENTBLOCK, Comment}, {SCE_P_NUMBER, Number},
     {SCE_P_STRING, String}, {SCE_P_CHARACTER, String}, {SCE_P_TRIPLE, String}, {SCE_P_TRIPLEDOUBLE, String},
-    {SCE_P_STRINGEOL, Error}, {SCE_P_WORD, Keyword}, {SCE_P_WORD2, Keyword2},
+    {SCE_P_STRINGEOL, Error}, {SCE_P_WORD, Keyword}, {SCE_P_WORD2, Special}, {SCE_P_IDENTIFIER, Default},
     {SCE_P_CLASSNAME, Special}, {SCE_P_DEFNAME, Special}, {SCE_P_DECORATOR, Preproc}, {SCE_P_OPERATOR, Operator},
 };
 static const StyleMap kBash[] = {
@@ -68,15 +68,24 @@ static const StyleMap kMarkdown[] = {
     {SCE_MARKDOWN_LINK, Number}, {SCE_MARKDOWN_BLOCKQUOTE, Comment},
     {SCE_MARKDOWN_ULIST_ITEM, Operator}, {SCE_MARKDOWN_OLIST_ITEM, Operator}, {SCE_MARKDOWN_HRULE, Operator},
 };
+// Lua, matched to the reference screenshot (VS Code Tokyo Night):
+//   WORD  = keywords (local, function, ...) -> purple
+//   WORD2 = builtins (print, require, pairs, string/table/...) -> cyan, NOT blue
+//   WORD3 = constants (self, _G, _VERSION) -> red, like `this` in the reference
+//   WORD4-8 unused by this lexer -> Default, never a colour
+//   IDENTIFIER -> Default (light). It was unmapped before, so identifiers
+//   fell through to whatever style the lexer last left behind -- in practice
+//   the green string colour, which is why every variable name in the
+//   screenshot is green and green dominates the whole file.
 static const StyleMap kLua[] = {
     {SCE_LUA_COMMENT, Comment}, {SCE_LUA_COMMENTLINE, Comment}, {SCE_LUA_COMMENTDOC, Comment},
     {SCE_LUA_NUMBER, Number},
-    {SCE_LUA_WORD, Keyword}, {SCE_LUA_WORD2, Keyword2}, {SCE_LUA_WORD3, Keyword2},
-    {SCE_LUA_WORD4, Keyword2}, {SCE_LUA_WORD5, Keyword2}, {SCE_LUA_WORD6, Keyword2},
-    {SCE_LUA_WORD7, Keyword2}, {SCE_LUA_WORD8, Keyword2},
+    {SCE_LUA_WORD, Keyword}, {SCE_LUA_WORD2, Special}, {SCE_LUA_WORD3, Error},
+    {SCE_LUA_WORD4, Default}, {SCE_LUA_WORD5, Default}, {SCE_LUA_WORD6, Default},
+    {SCE_LUA_WORD7, Default}, {SCE_LUA_WORD8, Default},
     {SCE_LUA_STRING, String}, {SCE_LUA_CHARACTER, String}, {SCE_LUA_LITERALSTRING, String},
     {SCE_LUA_STRINGEOL, Error}, {SCE_LUA_PREPROCESSOR, Preproc}, {SCE_LUA_OPERATOR, Operator},
-    {SCE_LUA_LABEL, Special},
+    {SCE_LUA_LABEL, Special}, {SCE_LUA_IDENTIFIER, Default},
 };
 static const StyleMap kSql[] = {
     {SCE_SQL_COMMENT, Comment}, {SCE_SQL_COMMENTLINE, Comment}, {SCE_SQL_COMMENTDOC, Comment},

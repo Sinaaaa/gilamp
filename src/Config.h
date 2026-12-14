@@ -7,6 +7,7 @@ struct Config {
     int     gutterFontSize   = 10;
     int     gutterDefaultWidth = -1;
     QString menuFontFamily = QStringLiteral("Sans Serif");
+    QString theme = QStringLiteral("Tokyo Night Storm");
     int     menuFontSize = 11;
     static QString path();
     void load();
