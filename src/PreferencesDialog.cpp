@@ -2,6 +2,7 @@
 #include <QDialogButtonBox>
 #include <QFontComboBox>
 #include <QFormLayout>
+#include <QLabel>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -16,16 +17,29 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent)
     m_size->setRange(4, 96);
     m_size->setValue(cfg.fontSize);
 
-    auto *form = new QFormLayout;
-    form->addRow(tr("Font:"), m_font);
-    form->addRow(tr("Size:"), m_size);
+    m_gutterFont = new QFontComboBox(this);
+    m_gutterFont->setCurrentFont(QFont(cfg.gutterFontFamily));
+    m_gutterSize = new QSpinBox(this);
+    m_gutterSize->setRange(4, 96);
+    m_gutterSize->setValue(cfg.gutterFontSize);
+
+    auto *textForm = new QFormLayout;
+    textForm->addRow(tr("Font:"), m_font);
+    textForm->addRow(tr("Size:"), m_size);
+
+    auto *gutterForm = new QFormLayout;
+    gutterForm->addRow(tr("Font:"), m_gutterFont);
+    gutterForm->addRow(tr("Size:"), m_gutterSize);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     auto *lay = new QVBoxLayout(this);
-    lay->addLayout(form);
+    lay->addWidget(new QLabel(tr("Text (opened file):")));
+    lay->addLayout(textForm);
+    lay->addWidget(new QLabel(tr("Gutter (line numbers, fold boxes):")));
+    lay->addLayout(gutterForm);
     lay->addWidget(buttons);
 }
 
@@ -33,4 +47,6 @@ void PreferencesDialog::apply(Config &cfg) const
 {
     cfg.fontFamily = m_font->currentFont().family();
     cfg.fontSize   = m_size->value();
+    cfg.gutterFontFamily = m_gutterFont->currentFont().family();
+    cfg.gutterFontSize   = m_gutterSize->value();
 }

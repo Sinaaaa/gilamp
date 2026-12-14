@@ -6,31 +6,12 @@
 #include <algorithm>
 #include <cmath>
 
-// Invisible 4px drag strip centred on the right edge of the gutter
-// (line numbers + fold strip), spanning the full height of the editor.
-// SESSION-ONLY: the gutter width / hidden state lives in MainWindow
-// members, is never written to disk, and resets to automatic on launch.
-//
-// It MUST be a child of the editor widget itself (m_ed), NOT of
-// m_ed->viewport(): the viewport is the scrolling surface, so anything
-// parented to it scrolls up with the document and disappears.
-// Parented to m_ed it is pinned: x = viewport()->x() + edge,
-// y = viewport()->y(), height = viewport()->height().
-//
-// Behaviour: drag-the-bar, snap-on-release. While dragging, the GRIP
-// itself follows the pointer and the gutter does NOT move at all.
-// MainWindow only stores the pending edge during the drag and applies
-// it (one updateLineMargin) on dragFinished.
-//
-// The fold strip is NOT protected: it is cropped like butter.
-// Dragging the total gutter width below 16px shrinks the fold strip
-// itself (half-clipped [+]/[-] boxes and all) instead of stopping at 16.
-//
-// Re-grab fixes: double-click is DEFERRED to mouseRelease (Qt fires
-// mouseDoubleClickEvent mid-drag on a quick re-grab, which used to yank
-// the gutter under the cursor), and setEdge()/mouseMove are no-ops when
-// the geometry did not change, so clicking the bar and putting it back
-// in the same spot costs nothing.
+// Invisible 4px drag strip centred on the right edge of the gutter.
+// SESSION-ONLY width/hidden: never written to disk, resets to automatic on launch.
+// It MUST be a child of m_ed, NOT of m_ed->viewport() (viewport scrolls, m_ed does not).
+// Drag-the-bar, snap-on-release: the bar follows the pointer, the gutter snaps on release.
+// Fold strip is cropped like butter: dragging below the baseline fold width shrinks it.
+// Double-click is deferred to mouseRelease (Qt fires it mid-drag on a quick re-grab).
 class MarginGrip : public QWidget {
     Q_OBJECT
 public:
@@ -46,15 +27,10 @@ public:
         m_y = y; m_height = height;
         const int x = std::max(0, edge - kHit / 2);
         if (x == geometry().x() && y == geometry().y() && kHit == geometry().width()
-                && height == geometry().height() && isVisible()) {
-            m_edgeLocal = edge - x;
-            return;
-        }
+                && height == geometry().height() && isVisible()) { m_edgeLocal = edge - x; return; }
         m_edgeLocal = edge - x;
         setGeometry(x, y, kHit, height);
-        update();
-        raise();
-        show();
+        update(); raise(); show();
     }
 signals:
     void dragged(int edgeX);
@@ -90,11 +66,7 @@ protected:
                 m_dragMoved = true;
             const int edge = mapToParent(e->position().toPoint()).x() + m_dx;
             const int x = std::max(0, edge - kHit / 2);
-            if (x != geometry().x()) {
-                m_edgeLocal = edge - x;
-                setGeometry(x, m_y, kHit, m_height);
-                update();
-            }
+            if (x != geometry().x()) { m_edgeLocal = edge - x; setGeometry(x, m_y, kHit, m_height); update(); }
             emit dragged(edge);
         }
     }
@@ -105,17 +77,13 @@ protected:
         releaseMouse();
         m_hover = false;
         update();
-        if (m_sawDoubleClick && !m_dragMoved) {
-            m_sawDoubleClick = false;
-            emit doubleClicked();
-        } else {
-            emit dragFinished();
-        }
+        if (m_sawDoubleClick && !m_dragMoved) { m_sawDoubleClick = false; emit doubleClicked(); }
+        else emit dragFinished();
         e->accept();
     }
     void mouseDoubleClickEvent(QMouseEvent *e) override
     {
-        if (e->button() == Qt::LeftButton) m_sawDoubleClick = true;  // decided at release, never mid-drag
+        if (e->button() == Qt::LeftButton) m_sawDoubleClick = true;
         e->accept();
     }
 private:

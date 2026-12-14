@@ -11,6 +11,8 @@ public:
     explicit PreferencesDialog(const Config &cfg, QWidget *parent = nullptr);
     void apply(Config &cfg) const;   // copy dialog values into cfg
 private:
-    QFontComboBox *m_font;
+    QFontComboBox *m_font;        // text font (opened file)
     QSpinBox      *m_size;
+    QFontComboBox *m_gutterFont;  // gutter font (line numbers + fold boxes)
+    QSpinBox      *m_gutterSize;
 };

@@ -23,6 +23,8 @@ void Config::load()
     QSettings s(p, QSettings::IniFormat);
     fontFamily = s.value(QStringLiteral("Font/family"), fontFamily).toString();
     fontSize   = qBound(4, s.value(QStringLiteral("Font/size"), fontSize).toInt(), 96);
+    gutterFontFamily = s.value(QStringLiteral("Gutter/fontFamily"), gutterFontFamily).toString();
+    gutterFontSize   = qBound(4, s.value(QStringLiteral("Gutter/fontSize"), gutterFontSize).toInt(), 96);
 }
 
 void Config::save() const
@@ -31,5 +33,7 @@ void Config::save() const
     QSettings s(path(), QSettings::IniFormat);
     s.setValue(QStringLiteral("Font/family"), fontFamily);
     s.setValue(QStringLiteral("Font/size"), fontSize);
+    s.setValue(QStringLiteral("Gutter/fontFamily"), gutterFontFamily);
+    s.setValue(QStringLiteral("Gutter/fontSize"), gutterFontSize);
     s.sync();
 }

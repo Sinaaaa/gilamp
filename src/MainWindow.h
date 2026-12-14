@@ -40,12 +40,14 @@ private:
     const Languages::Lang *m_lang = nullptr;
     int     m_lastNeeded = -1;
     bool    m_gutterHidden = false;   // line numbers + fold strip hidden together
-    static constexpr int kFoldWidth = 16;
+    static constexpr int kFoldWidth = 16;   // fold-strip width at the baseline gutter font size 10
+    int foldWidth() const;   // baseline fold width, scaled by gutter font size: 16 * size / 10
     int     m_userMarginPx = 0;   // line-number margin width chosen by dragging, session-only (never saved)
-    int     m_userFoldPx = 16;    // fold-strip width chosen by dragging; < 16 = cropped into, like butter
+    int     m_userFoldPx = 16;    // fold-strip width chosen by dragging; < baseline = cropped into, like butter
     int     m_preHideFoldPx = 16;  // fold width to restore on double-click / drag-out of hidden state
     int     m_pendingEdgeX = -1;  // total gutter edge stored during a drag, applied only on release (-1 = none)
     bool    m_hasPendingEdge = false;
+    int     m_lastGutterFontSize = 10;  // to scale dragged widths proportionally when the gutter font size changes
     bool    m_userMarginSet = false; // true once the user has ever dragged (overrides automatic width)
     bool    m_draggingGrip = false;  // while true, positionGrip() must not move the grip
     int     m_preHideMarginPx = 0;   // width to restore on double-click / drag-out of hidden state
