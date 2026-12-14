@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include "PreferencesDialog.h"
 #include "Languages.h"
+#include "MarginGrip.h"
 
 #include <QAction>
 #include <QCloseEvent>
@@ -12,6 +13,7 @@
 #include <QPalette>
 #include <QSaveFile>
 #include <QTimer>
+#include <algorithm>
 #include <string>
 
 #include "ILexer.h"
@@ -60,20 +62,88 @@ void MainWindow::initEditor()
     setCentralWidget(m_ed);
 
     sci(SCI_SETCODEPAGE, SC_CP_UTF8);
-    sci(SCI_SETMARGINTYPEN, 0, SC_MARGIN_NUMBER);
+    setupMargins();
     applyStyles();
     updateLineMargin(true);
     connect(m_ed, &ScintillaEditBase::savePointChanged, this, [this](bool){ updateTitle(); });
     connect(m_ed, &ScintillaEditBase::linesAdded, this, [this]{ updateLineMargin(); });
     m_ed->setFocus();
 
-    if (!m_initialFile.isEmpty())
-        openPath(m_initialFile);
+    if (!m_initialFile.isEmpty()) {
+        if (QFileInfo::exists(m_initialFile)) {
+            openPath(m_initialFile);
+        } else {                                   // `gilamp newfile.cpp`: start a new document with that name
+            m_path = QFileInfo(m_initialFile).absoluteFilePath();
+            setLanguageFor(m_path);
+            updateTitle();
+        }
+    }
 }
 
 intptr_t MainWindow::sci(unsigned msg, uintptr_t w, intptr_t l) const
 {
     return m_ed ? m_ed->send(msg, w, l) : 0;
+}
+
+void MainWindow::setupMargins()
+{
+    // 0: line numbers (right-aligned by Scintilla), 1: unused, 2: fold strip
+    sci(SCI_SETMARGINTYPEN, 0, SC_MARGIN_NUMBER);
+    sci(SCI_SETMARGINWIDTHN, 1, 0);
+
+    sci(SCI_SETMARGINTYPEN, 2, SC_MARGIN_SYMBOL);
+    sci(SCI_SETMARGINMASKN, 2, SC_MASK_FOLDERS);
+    sci(SCI_SETMARGINSENSITIVEN, 2, 1);
+    sci(SCI_SETMARGINWIDTHN, 2, 0);                    // shown once a language with folding is active
+
+    // Geany-style box tree: [-] open, [+] closed, vertical lines and corners
+    static const struct { int marker, symbol; } kMarks[] = {
+        {SC_MARKNUM_FOLDEROPEN,    SC_MARK_BOXMINUS},
+        {SC_MARKNUM_FOLDER,        SC_MARK_BOXPLUS},
+        {SC_MARKNUM_FOLDERSUB,     SC_MARK_VLINE},
+        {SC_MARKNUM_FOLDERTAIL,    SC_MARK_LCORNER},
+        {SC_MARKNUM_FOLDEREND,     SC_MARK_BOXPLUSCONNECTED},
+        {SC_MARKNUM_FOLDEROPENMID, SC_MARK_BOXMINUSCONNECTED},
+        {SC_MARKNUM_FOLDERMIDTAIL, SC_MARK_TCORNER},
+    };
+    for (const auto &m : kMarks) sci(SCI_MARKERDEFINE, m.marker, m.symbol);
+    sci(SCI_MARKERENABLEHIGHLIGHT, 1);                 // highlight the lines of the block under the caret
+
+    // Click on [+]/[-] folds/unfolds; folded text stays in the document (selecting or copying
+    // across a folded block includes it), unfold automatically when edited or revealed.
+    sci(SCI_SETAUTOMATICFOLD, SC_AUTOMATICFOLD_SHOW | SC_AUTOMATICFOLD_CLICK | SC_AUTOMATICFOLD_CHANGE);
+    sci(SCI_SETFOLDFLAGS, SC_FOLDFLAG_LINEAFTER_CONTRACTED);   // thin line under a folded block
+    static const char kFoldText[] = " ... ";
+    sci(SCI_SETDEFAULTFOLDDISPLAYTEXT, 0, reinterpret_cast<intptr_t>(kFoldText));
+    sci(SCI_FOLDDISPLAYTEXTSETSTYLE, SC_FOLDDISPLAYTEXT_BOXED);
+
+    // Style the visible part first, the rest in the background: instant first paint, but
+    // fold levels for the whole file are known shortly after opening.
+    sci(SCI_SETIDLESTYLING, SC_IDLESTYLING_AFTERVISIBLE);
+
+    // Mouse-resizable line number margin: a thin grip over its right edge
+    m_grip = new MarginGrip(m_ed->viewport());
+    m_ed->viewport()->installEventFilter(this);
+    connect(m_grip, &MarginGrip::dragged, this, [this](int edgeX) {
+        m_userMarginPx = qBound(0, edgeX, 400);
+        updateLineMargin(true);
+    });
+}
+
+void MainWindow::positionGrip()
+{
+    if (!m_grip) return;
+    const int w = int(sci(SCI_GETMARGINWIDTHN, 0));
+    m_grip->setGeometry(w - 2, 0, 5, m_ed->viewport()->height());
+    m_grip->raise();
+    m_grip->show();
+}
+
+bool MainWindow::eventFilter(QObject *o, QEvent *e)
+{
+    if (m_ed && o == m_ed->viewport() && e->type() == QEvent::Resize)
+        positionGrip();
+    return QMainWindow::eventFilter(o, e);
 }
 
 static intptr_t bgr(const QColor &c) { return c.red() | (c.green() << 8) | (c.blue() << 16); }
@@ -99,6 +169,17 @@ void MainWindow::applyStyles()
     sci(SCI_STYLESETFORE, STYLE_LINENUMBER, bgr(pal.color(QPalette::PlaceholderText)));
     sci(SCI_STYLESETBACK, STYLE_LINENUMBER, bgr(pal.color(QPalette::Window)));
 
+    // Fold strip: [+]/[-] boxes filled with the editor background, outline/lines in grey
+    const intptr_t lineCol = bgr(pal.color(QPalette::PlaceholderText));
+    for (int m = SC_MARKNUM_FOLDEREND; m <= SC_MARKNUM_FOLDEROPEN; ++m) {
+        sci(SCI_MARKERSETFORE, m, bgr(bg));
+        sci(SCI_MARKERSETBACK, m, lineCol);
+        sci(SCI_MARKERSETBACKSELECTED, m, bgr(pal.color(QPalette::Highlight)));
+    }
+    sci(SCI_SETFOLDMARGINCOLOUR, 1, bgr(pal.color(QPalette::Window)));
+    sci(SCI_SETFOLDMARGINHICOLOUR, 1, bgr(pal.color(QPalette::Window)));
+    sci(SCI_STYLESETFORE, STYLE_FOLDDISPLAYTEXT, lineCol);
+
     // Language colours
     if (m_lang) {
         for (int i = 0; i < m_lang->nStyles; ++i) {
@@ -123,6 +204,12 @@ void MainWindow::applyLexer()
         for (int i = 0; i < 3; ++i)
             if (m_lang->keywords[i])
                 sci(SCI_SETKEYWORDS, i, reinterpret_cast<intptr_t>(m_lang->keywords[i]));
+
+    // Enable code folding in the lexer (braces for C-like, indentation for Python, tags for markup)
+    static const char *const kProps[][2] = {{"fold", "1"}, {"fold.compact", "0"}, {"fold.comment", "1"}, {"fold.html", "1"}};
+    for (const auto &kv : kProps)
+        sci(SCI_SETPROPERTY, reinterpret_cast<uintptr_t>(kv[0]), reinterpret_cast<intptr_t>(kv[1]));
+    sci(SCI_SETMARGINWIDTHN, 2, m_lang ? 16 : 0);      // fold strip only when there is something to fold
 }
 
 void MainWindow::setLanguageFor(const QString &path, qint64 size)
@@ -143,7 +230,9 @@ void MainWindow::updateLineMargin(bool force)
     if (!force && digits == m_marginDigits) return;
     m_marginDigits = digits;
     const std::string probe(size_t(digits) + 1, '9');          // one extra digit of padding
-    sci(SCI_SETMARGINWIDTHN, 0, sci(SCI_TEXTWIDTH, STYLE_LINENUMBER, reinterpret_cast<intptr_t>(probe.c_str())));
+    const int needed = int(sci(SCI_TEXTWIDTH, STYLE_LINENUMBER, reinterpret_cast<intptr_t>(probe.c_str())));
+    sci(SCI_SETMARGINWIDTHN, 0, std::max(needed, m_userMarginPx));   // numbers stay right-aligned
+    positionGrip();
 }
 
 void MainWindow::updateTitle()

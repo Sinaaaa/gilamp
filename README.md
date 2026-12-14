@@ -15,7 +15,8 @@ Minimal Scintilla + Qt6 text editor skeleton.
 
 ## Build & run
     cmake -S . -B build && cmake --build build -j
-    ./build/gilamp [file]
+    ./build/gilamp            # empty window
+    ./build/gilamp some.cpp   # open (or create) a file
 
 ## Config
 `~/.config/Gilamp/gilamp.conf` (INI), created on first launch:
@@ -29,6 +30,14 @@ Languages are defined in `src/Languages.cpp` (extension -> Lexilla lexer, keywor
 style id -> colour category). Currently: C/C++, JS/TS/Java/C#, Python, Shell, Rust, JSON,
 CMake, INI/conf, YAML, Markdown, HTML, XML. Light/dark colours follow the Qt palette.
 Highlighting is skipped for files over 8 MB. To add a language, add a style map + a row in `kLangs`.
+
+## Margins
+- Line numbers (right-aligned) with a drag handle on their right edge: drag it to resize. The width
+  never goes below what the digits need. Not persisted yet.
+- Fold strip with Geany-style `[+]`/`[-]` boxes and tree lines. Click a box to fold a block into one
+  line (` ... `); folded text is still part of the document, so selecting/copying over it includes it.
+  Blocks unfold automatically when you edit inside them or jump to a hidden line.
+  Folding comes from the Lexilla lexer (braces, indentation, tags), so it appears for known file types.
 
 ## Startup design
 `main()` shows the window with menus only; the Scintilla widget, config load,
