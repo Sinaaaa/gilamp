@@ -293,7 +293,7 @@ void MainWindow::applyStyles()
     // highlight: you can see where the caret is and still read the text.
     sci(SCI_SETCARETLINEBACK, bgr(m_theme.alternateBase));
     sci(SCI_SETCARETLINEVISIBLE, 1);
-    sci(SCI_SETCARETLINEBACKALPHA, 60);
+    sci(SCI_SETCARETLINEBACKALPHA, 75); // twice as transparent as 150: much less visible
     sci(SCI_SETCARETLINEFRAME, 0);
 
     // Fold strip: [+]/[-] boxes filled with the editor background, outline/lines in grey
@@ -313,7 +313,14 @@ void MainWindow::applyStyles()
             const auto &sm = m_lang->styles[i];
             sci(SCI_STYLESETFORE, sm.style, bgr(m_theme.syntax[sm.cat]));
             if (sm.cat == Languages::Comment) sci(SCI_STYLESETITALIC, sm.style, 1);
-            if (sm.cat == Languages::Keyword || sm.cat == Languages::Heading) sci(SCI_STYLESETBOLD, sm.style, 1);
+            // Tokyo Night: keywords bold, upright. Catppuccin/Geany: keywords
+            // and builtins (Special) italic, not bold.
+            if (sm.cat == Languages::Keyword) {
+                sci(SCI_STYLESETBOLD, sm.style, m_theme.italicKeywords ? 0 : 1);
+                sci(SCI_STYLESETITALIC, sm.style, m_theme.italicKeywords ? 1 : 0);
+            }
+            if (sm.cat == Languages::Heading) sci(SCI_STYLESETBOLD, sm.style, 1);
+            if (sm.cat == Languages::Special) sci(SCI_STYLESETITALIC, sm.style, m_theme.italicKeywords ? 1 : 0);
         }
     }
     updateLineMargin(true);   // font metrics changed
@@ -328,7 +335,7 @@ void MainWindow::applyLexer()
     if (!lx) return;
     sci(SCI_SETILEXER, 0, reinterpret_cast<intptr_t>(lx));
     if (m_lang)
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 9; ++i)
             if (m_lang->keywords[i])
                 sci(SCI_SETKEYWORDS, i, reinterpret_cast<intptr_t>(m_lang->keywords[i]));
 

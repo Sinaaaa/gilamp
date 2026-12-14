@@ -26,6 +26,9 @@ struct Theme {
     QColor lineNumber, lineNumberBackground, fold, foldBackground;
     // Syntax, indexed by Languages::Cat
     QColor syntax[Languages::CatCount];
+    // Geany-style: keywords and builtins italic instead of bold.
+    // True for Catppuccin (matches Geany), false for Tokyo Night (VS Code style).
+    bool italicKeywords = false;
 
     static QString dir();                 // <config>/Gilamp/themes/
     static QStringList builtinNames();    // Tokyo Night, Tokyo Night Storm, Tokyo Night Light

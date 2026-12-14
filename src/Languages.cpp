@@ -80,9 +80,14 @@ static const StyleMap kMarkdown[] = {
 static const StyleMap kLua[] = {
     {SCE_LUA_COMMENT, Comment}, {SCE_LUA_COMMENTLINE, Comment}, {SCE_LUA_COMMENTDOC, Comment},
     {SCE_LUA_NUMBER, Number},
-    {SCE_LUA_WORD, Keyword}, {SCE_LUA_WORD2, Special}, {SCE_LUA_WORD3, Error},
-    {SCE_LUA_WORD4, Default}, {SCE_LUA_WORD5, Default}, {SCE_LUA_WORD6, Default},
-    {SCE_LUA_WORD7, Default}, {SCE_LUA_WORD8, Default},
+    {SCE_LUA_WORD, Keyword},
+    // WORD2-WORD8 = builtins + every library (string/table/math/coroutine/
+    // debug/io/os/package): Special, i.e. GREEN italic in Catppuccin/Geany.
+    // NOT String: strings are YELLOW in Geany, builtins are GREEN, and the
+    // two must stay separable -- lumping them made "up" green in ours.
+    {SCE_LUA_WORD2, Special}, {SCE_LUA_WORD3, Special}, {SCE_LUA_WORD4, Special},
+    {SCE_LUA_WORD5, Special}, {SCE_LUA_WORD6, Special}, {SCE_LUA_WORD7, Special},
+    {SCE_LUA_WORD8, Special},
     {SCE_LUA_STRING, String}, {SCE_LUA_CHARACTER, String}, {SCE_LUA_LITERALSTRING, String},
     {SCE_LUA_STRINGEOL, Error}, {SCE_LUA_PREPROCESSOR, Preproc}, {SCE_LUA_OPERATOR, Operator},
     {SCE_LUA_LABEL, Special}, {SCE_LUA_IDENTIFIER, Default},
@@ -191,12 +196,31 @@ static const char *kRustKw =
 static const char *kRustTypes =
     "bool char f32 f64 i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize str String Vec Option Result Box";
 static const char *kLuaKw =
-    "and break do else elseif end false for function goto if in local nil not or repeat return then true until while";
+    "and break do else elseif end false for function goto if in local nil not or repeat return then true until while _G _VERSION self";
+// Lexilla's Lua lexer has 8 keyword sets: 0 keywords, 1 basic functions,
+// 2 string, 3 table, 4 math, 5 coroutine, 6 debug, 7 io/os/package.
+// Passing only 3 sets (as before) left sets 2..7 empty, so `table`, `math`,
+// `string` and their members fell through to plain light text in Geany's
+// Catppuccin they are all the same green as strings/builtins.
+// Library names themselves live in set 1 so `table.` / `math.` colour too.
 static const char *kLuaBuiltins =
     "assert collectgarbage dofile error getmetatable ipairs load loadfile next pairs pcall print "
     "rawequal rawget rawset require select setmetatable tonumber tostring type xpcall "
     "coroutine debug io math os package string table utf8";
-static const char *kLuaConsts = "_G _VERSION self";
+static const char *kLuaStringLib =
+    "byte char dump find format gmatch gsub len lower match rep reverse sub upper";
+static const char *kLuaTableLib = "concat insert maxn pack remove sort unpack";
+static const char *kLuaMathLib =
+    "abs acos asin atan atan2 ceil cos cosh deg exp floor fmod frexp huge ldexp log log10 "
+    "max min modf pi pow rad random randomseed sin sinh sqrt tan tanh";
+static const char *kLuaCoroutineLib = "create resume running status wrap yield";
+static const char *kLuaDebugLib =
+    "debug gethook getinfo getlocal getmetatable getregistry getupvalue "
+    "sethook setlocal setmetatable setupvalue traceback";
+static const char *kLuaIoOsLib =
+    "close flush input lines open output popen read tmpfile write "
+    "clock date difftime execute exit getenv remove rename setlocale time tmpname "
+    "config cpath loaded loadlib path preload searchers seeall";
 static const char *kGoKw = "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var";
 static const char *kGoTypes = "bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr";
 static const char *kSwiftKw = "associatedtype class deinit enum extension fileprivate func import init inout internal let open operator private precedencegroup protocol public rethrows static struct subscript typealias var break case catch continue default defer do else fallthrough for guard if in repeat return throw switch where while as false is nil self Self super throws true try";
@@ -228,7 +252,7 @@ static const char *kCMakeParams =
 static const Lang kLangs[] = {
     {"C/C++",     "c h cc cpp cxx hpp hh hxx ino cu cuh", "cpp",    {kCppKw, kCppTypes, nullptr}, kCpp, N(kCpp)},
     {"JavaScript","js mjs cjs ts jsx tsx java cs",        "cpp",    {kJsKw, kJsTypes, nullptr},   kCpp, N(kCpp)},
-    {"Lua",       "lua",                                    "lua",    {kLuaKw, kLuaBuiltins, kLuaConsts}, kLua, N(kLua)},
+    {"Lua",       "lua",                                    "lua",    {kLuaKw, kLuaBuiltins, kLuaStringLib, kLuaTableLib, kLuaMathLib, kLuaCoroutineLib, kLuaDebugLib, kLuaIoOsLib}, kLua, N(kLua)},
     {"Go",        "go",                                     "cpp",    {kGoKw, kGoTypes, nullptr},   kCpp, N(kCpp)},
     {"Swift",     "swift",                                  "cpp",    {kSwiftKw, nullptr, nullptr}, kCpp, N(kCpp)},
     {"Kotlin",    "kt kts",                                 "cpp",    {kKotlinKw, nullptr, nullptr},kCpp, N(kCpp)},

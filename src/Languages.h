@@ -13,7 +13,7 @@ struct Lang {
     const char *name;          // shown nowhere yet, handy for a future status bar
     const char *exts;          // space separated, lowercase, or full file names
     const char *lexer;         // Lexilla lexer name
-    const char *keywords[3];   // keyword sets 0..2 (nullptr = unused)
+    const char *keywords[9];   // keyword sets 0..8 (nullptr = unused; Lua uses 8)
     const StyleMap *styles;
     int nStyles;
 };
