@@ -120,7 +120,7 @@ void MainWindow::applyMenuFont()
         "QMenuBar::item { padding: 1px 8px 1px 8px; margin: 0px; background: transparent; }"
         "QMenuBar::item:selected, QMenuBar::item:pressed { background: palette(highlight); color: palette(highlighted-text); }"
         "QMenu { background: palette(window); padding: 2px; margin: 0px; border: 1px solid palette(mid); }"
-        "QMenu::item { padding: 2px 14px 2px 8px; margin: 0px; background: transparent; }"
+        "QMenu::item { padding: 2px 8px 2px 8px; margin: 0px; background: transparent; }"
         "QMenu::item:selected { background: palette(highlight); color: palette(highlighted-text); }"
         "QMenu::icon { width: 0px; height: 0px; }"
         "QMenu::indicator { width: 0px; height: 0px; left: 0px; }"
