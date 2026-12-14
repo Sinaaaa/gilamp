@@ -9,6 +9,8 @@ struct Config {
     QString menuFontFamily = QStringLiteral("Sans Serif");
     QString theme = QStringLiteral("Tokyo Night Storm");
     int     menuFontSize = 11;
+    QString searchFontFamily = QStringLiteral("Monospace");   // bottom search-results bar
+    int     searchFontSize   = 10;
     static QString path();
     void load();
     void save() const;

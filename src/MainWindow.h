@@ -5,6 +5,9 @@
 
 class ScintillaEditBase;
 class MarginGrip;
+class QSplitter;
+class SearchDialog;
+class SearchResultsPanel;
 namespace Languages { struct Lang; }
 
 class MainWindow : public QMainWindow {
@@ -40,6 +43,12 @@ private:
     bool saveTo(const QString &path);
     void preferences();
     void updateTitle();
+    void showFind();                 // Ctrl+F: open the (lazily created) find dialog
+    void findStep(bool forward);     // Next / Previous, wraps around
+    void findInDocument();           // fill the bottom results bar
+    void selectMatch(intptr_t start, intptr_t end);
+    void applySearchFont();
+    void hideResults();
 
     ScintillaEditBase *m_ed = nullptr;
     const Languages::Lang *m_lang = nullptr;
@@ -56,6 +65,9 @@ private:
     bool    m_draggingGrip = false;  // while true, positionGrip() must not move the grip
     int     m_preHideMarginPx = 0;   // width to restore on double-click / drag-out of hidden state
     MarginGrip *m_grip = nullptr;
+    QSplitter *m_split = nullptr;                 // editor on top, results bar below (hidden until used)
+    SearchDialog *m_findDlg = nullptr;
+    SearchResultsPanel *m_results = nullptr;
     Config  m_cfg;
     Theme   m_theme;
     QString m_path;

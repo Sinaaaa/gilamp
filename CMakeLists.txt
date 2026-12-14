@@ -40,6 +40,7 @@ add_executable(gilamp
   src/Config.cpp src/Config.h
   src/Languages.cpp src/Languages.h
   src/MarginGrip.h
+  src/Search.h
   src/PreferencesDialog.cpp src/PreferencesDialog.h
   src/Theme.cpp src/Theme.h
   ${SCI_CORE} ${SCI_QT_SRC} ${SCI_QT_HDR})

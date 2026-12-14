@@ -4,6 +4,7 @@
 #include "Theme.h"
 #include <QApplication>
 #include "MarginGrip.h"
+#include "Search.h"
 
 #include <QAction>
 #include <QCloseEvent>
@@ -14,6 +15,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPalette>
+#include <QSplitter>
 #include <QSaveFile>
 #include <QTimer>
 #include <algorithm>
@@ -45,7 +47,15 @@ MainWindow::MainWindow(const QString &initialFile)
     edit->addAction(tr("Copy"),       QKeySequence::Copy,      this, [this]{ if (m_ed) sci(SCI_COPY); });
     edit->addAction(tr("Paste"),      QKeySequence::Paste,     this, [this]{ if (m_ed) sci(SCI_PASTE); });
     edit->addAction(tr("Select All"), QKeySequence::SelectAll, this, [this]{ if (m_ed) sci(SCI_SELECTALL); });
+    edit->addAction(tr("Find..."),        QKeySequence::Find,         this, &MainWindow::showFind);
+    edit->addAction(tr("Find Next"),      QKeySequence::FindNext,     this, [this]{ findStep(true); });
+    edit->addAction(tr("Find Previous"),  QKeySequence::FindPrevious, this, [this]{ findStep(false); });
     edit->addAction(tr("Preferences..."), QKeySequence::Preferences, this, &MainWindow::preferences);
+
+    m_split = new QSplitter(Qt::Vertical, this);   // cheap; the editor and results bar are added later
+    m_split->setChildrenCollapsible(false);
+    m_split->setHandleWidth(3);
+    setCentralWidget(m_split);
 
     updateTitle();
 
@@ -60,7 +70,8 @@ void MainWindow::initEditor()
     applyMenuFont();
 
     m_ed = new ScintillaEditBase(this);
-    setCentralWidget(m_ed);
+    m_split->addWidget(m_ed);
+    m_split->setStretchFactor(0, 1);
 
     sci(SCI_SETCODEPAGE, SC_CP_UTF8);
     setupMargins();
@@ -406,6 +417,7 @@ void MainWindow::newFile()
     sci(SCI_EMPTYUNDOBUFFER);
     sci(SCI_SETSAVEPOINT);
     m_path.clear();
+    hideResults();
     setLanguageFor(QString());
     updateLineMargin();
     updateTitle();
@@ -446,6 +458,7 @@ bool MainWindow::openPath(const QString &path)
     sci(SCI_SETSAVEPOINT);
     sci(SCI_GOTOPOS, 0);
     m_path = path;
+    hideResults();
     setLanguageFor(path, data.size());
     updateLineMargin();
     updateTitle();
@@ -492,5 +505,173 @@ void MainWindow::preferences()
     applyTheme();
     applyStyles();
     applyMenuFont();
+    applySearchFont();
     if (m_cfg.gutterDefaultWidth != oldDefault) { applyGutterDefaultWidth(); updateLineMargin(true); }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------------------------
+static QString unescapeSeq(const QString &s)       // \n \r \t \\ \xHH \uHHHH
+{
+    QString out;
+    for (int i = 0; i < s.size(); ++i) {
+        const QChar c = s.at(i);
+        if (c != QLatin1Char('\\') || i + 1 >= s.size()) { out += c; continue; }
+        const QChar n = s.at(++i);
+        switch (n.unicode()) {
+        case 'n':  out += QLatin1Char('\n'); break;
+        case 'r':  out += QLatin1Char('\r'); break;
+        case 't':  out += QLatin1Char('\t'); break;
+        case '\\': out += QLatin1Char('\\'); break;
+        case 'x': case 'u': {
+            const int digits = n == QLatin1Char('x') ? 2 : 4;
+            const QString hex = s.mid(i + 1, digits);
+            bool ok = false;
+            const uint v = hex.toUInt(&ok, 16);
+            if (ok && hex.size() == digits) { out += QChar(v); i += digits; }
+            else { out += QLatin1Char('\\'); out += n; }
+            break;
+        }
+        default: out += QLatin1Char('\\'); out += n;
+        }
+    }
+    return out;
+}
+static QByteArray searchPattern(const SearchOptions &o)
+{
+    return (o.escapes && !o.regex ? unescapeSeq(o.text) : o.text).toUtf8();
+}
+static int searchFlags(const SearchOptions &o)
+{
+    int f = 0;
+    if (o.matchCase) f |= SCFIND_MATCHCASE;
+    if (o.wholeWord) f |= SCFIND_WHOLEWORD;
+    if (o.wordStart) f |= SCFIND_WORDSTART;
+    if (o.regex)     f |= SCFIND_REGEXP | SCFIND_CXX11REGEX;
+    return f;
+}
+
+void MainWindow::showFind()
+{
+    if (!m_ed) return;
+    if (!m_findDlg) {
+        m_findDlg = new SearchDialog(this);
+        connect(m_findDlg, &SearchDialog::findNext,       this, [this]{ findStep(true); });
+        connect(m_findDlg, &SearchDialog::findPrevious,   this, [this]{ findStep(false); });
+        connect(m_findDlg, &SearchDialog::findInDocument, this, &MainWindow::findInDocument);
+    }
+    QString seed;                                   // prefill with a short single-line selection
+    const intptr_t a = sci(SCI_GETSELECTIONSTART), b = sci(SCI_GETSELECTIONEND);
+    if (b > a && b - a <= 200) {
+        QByteArray buf(int(b - a) + 1, '\0');
+        sci(SCI_GETSELTEXT, 0, reinterpret_cast<intptr_t>(buf.data()));
+        const QString t = QString::fromUtf8(buf.constData());
+        if (!t.contains(QLatin1Char('\n')) && !t.contains(QLatin1Char('\r'))) seed = t;
+    }
+    m_findDlg->show();
+    m_findDlg->raise();
+    m_findDlg->activateWindow();
+    m_findDlg->focusSearch(seed);
+}
+
+void MainWindow::selectMatch(intptr_t start, intptr_t end)
+{
+    sci(SCI_ENSUREVISIBLE, sci(SCI_LINEFROMPOSITION, start));   // unfold if hidden in a fold
+    sci(SCI_SETSEL, start, end);
+    sci(SCI_SCROLLCARET);
+}
+
+void MainWindow::findStep(bool forward)
+{
+    if (!m_ed) return;
+    if (!m_findDlg || m_findDlg->options().text.isEmpty()) { showFind(); return; }
+    const SearchOptions o = m_findDlg->options();
+    const QByteArray pat = searchPattern(o);
+    sci(SCI_SETSEARCHFLAGS, searchFlags(o));
+    const intptr_t len = sci(SCI_GETLENGTH);
+    const intptr_t from = forward ? sci(SCI_GETSELECTIONEND) : sci(SCI_GETSELECTIONSTART);
+    const auto run = [&](intptr_t s, intptr_t e) {
+        sci(SCI_SETTARGETRANGE, s, e);                       // start > end searches backwards
+        return sci(SCI_SEARCHINTARGET, uintptr_t(pat.size()), reinterpret_cast<intptr_t>(pat.constData()));
+    };
+    intptr_t r = run(from, forward ? len : 0);
+    if (r >= 0 && forward && sci(SCI_GETTARGETEND) == sci(SCI_GETTARGETSTART)
+            && sci(SCI_GETTARGETSTART) == from && from < len)
+        r = run(from + 1, len);                              // don't get stuck on an empty regex match
+    if (r == -1) r = run(forward ? 0 : len, forward ? len : 0);   // wrap around
+    if (r < 0) { QApplication::beep(); return; }
+    selectMatch(sci(SCI_GETTARGETSTART), sci(SCI_GETTARGETEND));
+}
+
+void MainWindow::findInDocument()
+{
+    if (!m_ed || !m_findDlg) return;
+    const SearchOptions o = m_findDlg->options();
+    if (o.text.isEmpty()) return;
+    const QByteArray pat = searchPattern(o);
+    sci(SCI_SETSEARCHFLAGS, searchFlags(o));
+
+    constexpr int kMaxHits = 20000;
+    constexpr int kMaxChars = 300;
+    const intptr_t len = sci(SCI_GETLENGTH), lineCount = sci(SCI_GETLINECOUNT);
+    QVector<SearchHit> hits;
+    bool truncated = false, bad = false;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    for (intptr_t pos = 0; pos <= len; ) {
+        sci(SCI_SETTARGETRANGE, pos, len);
+        const intptr_t r = sci(SCI_SEARCHINTARGET, uintptr_t(pat.size()), reinterpret_cast<intptr_t>(pat.constData()));
+        if (r == -2) { bad = true; break; }
+        if (r < 0) break;
+        const intptr_t s = sci(SCI_GETTARGETSTART), e = sci(SCI_GETTARGETEND);
+        const intptr_t line = sci(SCI_LINEFROMPOSITION, s);
+        if (hits.size() >= kMaxHits) { truncated = true; break; }
+
+        const intptr_t ls = sci(SCI_POSITIONFROMLINE, line);
+        QByteArray buf(int(sci(SCI_LINELENGTH, line)) + 1, '\0');
+        sci(SCI_GETLINE, line, reinterpret_cast<intptr_t>(buf.data()));
+        QString text = QString::fromUtf8(buf.constData()).trimmed();
+        if (text.size() > kMaxChars) text = text.left(kMaxChars) + QChar(0x2026);
+        SearchHit h;
+        h.line = int(line); h.col = int(s - ls); h.len = int(e - s); h.text = text;
+        hits.append(h);
+
+        if (line + 1 >= lineCount) break;                    // one row per line: jump to the next line
+        pos = std::max(e, sci(SCI_POSITIONFROMLINE, line + 1));
+    }
+    QApplication::restoreOverrideCursor();
+
+    if (!m_results) {
+        m_results = new SearchResultsPanel(m_split);
+        m_results->hide();
+        m_split->addWidget(m_results);
+        m_split->setStretchFactor(1, 0);
+        connect(m_results, &SearchResultsPanel::closeRequested, this, [this]{ hideResults(); if (m_ed) m_ed->setFocus(); });
+        connect(m_results, &SearchResultsPanel::resultChosen, this, [this](int line, int col, int n){
+            if (!m_ed || line >= sci(SCI_GETLINECOUNT)) return;
+            const intptr_t s = std::min<intptr_t>(sci(SCI_POSITIONFROMLINE, line) + col, sci(SCI_GETLENGTH));
+            selectMatch(s, std::min<intptr_t>(s + n, sci(SCI_GETLENGTH)));
+            m_ed->setFocus();
+        });
+        applySearchFont();
+    }
+    m_results->setResults(o.text, hits, truncated, bad);
+    if (m_results->isHidden()) {                             // bottom third of the window
+        m_results->show();
+        const int h = m_split->height();
+        m_split->setSizes({ h - h / 3, h / 3 });
+    }
+}
+
+void MainWindow::applySearchFont()
+{
+    if (!m_results) return;
+    QFont f(m_cfg.searchFontFamily);
+    f.setPointSize(m_cfg.searchFontSize);
+    m_results->setResultFont(f);
+}
+
+void MainWindow::hideResults()
+{
+    if (m_results) m_results->hide();
 }

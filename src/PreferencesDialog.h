@@ -33,5 +33,6 @@ private:
     QFontComboBox *m_font; QSpinBox *m_size;
     QFontComboBox *m_gutterFont; QSpinBox *m_gutterSize; QSpinBox *m_gutterDefaultWidth;
     QFontComboBox *m_menuFont; QSpinBox *m_menuSize;
+    QFontComboBox *m_searchFont; QSpinBox *m_searchSize;
     ThemeComboBox *m_theme;
 };
