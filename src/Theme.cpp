@@ -147,6 +147,286 @@ static Theme baseCatppuccin(const QString &name, const Cat &p, bool light)
     (void)p.subtext0; (void)p.sky;
     return t;
 }
+static Theme makeDracula()
+{
+    Theme t; t.name = QStringLiteral("Dracula");
+    t.window = C("#282a36"); t.windowText = C("#f8f8f2");
+    t.base = C("#282a36"); t.alternateBase = C("#21222c");
+    t.text = C("#f8f8f2"); t.button = C("#343746"); t.buttonText = C("#f8f8f2");
+    t.highlight = C("#44475a"); t.highlightedText = C("#f8f8f2");
+    t.mid = C("#44475a"); t.midlight = C("#6272a4"); t.dark = C("#191a21");
+    t.shadow = C("#191a21"); t.link = C("#8be9fd");
+    t.editorBackground = C("#282a36"); t.editorForeground = C("#f8f8f2");
+    t.caret = C("#f8f8f2"); t.selection = C("#44475a"); t.selectionText = C("#f8f8f2");
+    t.lineNumber = C("#6272a4"); t.lineNumberBackground = C("#282a36");
+    t.fold = C("#6272a4"); t.foldBackground = C("#343746");
+    using namespace Languages;
+    t.syntax[Default]   = C("#f8f8f2");
+    t.syntax[Comment]   = C("#6272a4");
+    t.syntax[Keyword]   = C("#ff79c6");
+    t.syntax[Function]  = C("#50fa7b");
+    t.syntax[Type]      = C("#8be9fd");
+    t.syntax[Class]     = C("#8be9fd");
+    t.syntax[String]    = C("#f1fa8c");
+    t.syntax[Doc]       = C("#f1fa8c");
+    t.syntax[Number]    = C("#bd93f9");
+    t.syntax[Constant]  = C("#bd93f9");
+    t.syntax[Property]  = C("#f8f8f2");
+    t.syntax[Tag]       = C("#ff79c6");
+    t.syntax[Attribute] = C("#50fa7b");
+    t.syntax[Preproc]   = C("#ff79c6");
+    t.syntax[Operator]  = C("#ff79c6");
+    t.syntax[Builtin]   = C("#8be9fd");
+    t.syntax[This]      = C("#bd93f9");
+    t.syntax[Escape]    = C("#ff79c6");
+    t.syntax[Regex]     = C("#ff5555");
+    t.syntax[Link]      = C("#8be9fd");
+    t.syntax[Error]     = C("#ff5555");
+    t.syntax[Heading]   = C("#bd93f9");
+    t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Heading] = FsBold;
+    return t;
+}
+static Theme makeEverforest()
+{
+    Theme t; t.name = QStringLiteral("Everforest");
+    t.window = C("#2d353b"); t.windowText = C("#d3c6aa");
+    t.base = C("#2d353b"); t.alternateBase = C("#232a2e");
+    t.text = C("#d3c6aa"); t.button = C("#343f44"); t.buttonText = C("#d3c6aa");
+    t.highlight = C("#543a48"); t.highlightedText = C("#d3c6aa");
+    t.mid = C("#7a8478"); t.midlight = C("#859289"); t.dark = C("#232a2e");
+    t.shadow = C("#232a2e"); t.link = C("#7fbbb3");
+    t.editorBackground = C("#2d353b"); t.editorForeground = C("#d3c6aa");
+    t.caret = C("#d3c6aa"); t.selection = C("#543a48"); t.selectionText = C("#d3c6aa");
+    t.lineNumber = C("#7a8478"); t.lineNumberBackground = C("#2d353b");
+    t.fold = C("#7a8478"); t.foldBackground = C("#343f44");
+    using namespace Languages;
+    t.syntax[Default]   = C("#d3c6aa");
+    t.syntax[Comment]   = C("#859289");
+    t.syntax[Keyword]   = C("#e67e80");
+    t.syntax[Function]  = C("#a7c080");
+    t.syntax[Type]      = C("#dbbc7f");
+    t.syntax[Class]     = C("#e69875");
+    t.syntax[String]    = C("#a7c080");
+    t.syntax[Doc]       = C("#a7c080");
+    t.syntax[Number]    = C("#d699b6");
+    t.syntax[Constant]  = C("#83c092");
+    t.syntax[Property]  = C("#7fbbb3");
+    t.syntax[Tag]       = C("#e69875");
+    t.syntax[Attribute] = C("#d699b6");
+    t.syntax[Preproc]   = C("#d699b6");
+    t.syntax[Operator]  = C("#e69875");
+    t.syntax[Builtin]   = C("#a7c080");
+    t.syntax[This]      = C("#e67e80");
+    t.syntax[Escape]    = C("#a7c080");
+    t.syntax[Regex]     = C("#a7c080");
+    t.syntax[Link]      = C("#7fbbb3");
+    t.syntax[Error]     = C("#e67e80");
+    t.syntax[Heading]   = C("#e69875");
+    t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Heading] = FsBold;
+    return t;
+}
+static Theme makeGruvbox()
+{
+    Theme t; t.name = QStringLiteral("Gruvbox");
+    t.window = C("#282828"); t.windowText = C("#ebdbb2");
+    t.base = C("#282828"); t.alternateBase = C("#1d2021");
+    t.text = C("#ebdbb2"); t.button = C("#3c3836"); t.buttonText = C("#ebdbb2");
+    t.highlight = C("#504945"); t.highlightedText = C("#fbf1c7");
+    t.mid = C("#665c54"); t.midlight = C("#7c6f64"); t.dark = C("#1d2021");
+    t.shadow = C("#1d2021"); t.link = C("#83a598");
+    t.editorBackground = C("#282828"); t.editorForeground = C("#ebdbb2");
+    t.caret = C("#ebdbb2"); t.selection = C("#504945"); t.selectionText = C("#fbf1c7");
+    t.lineNumber = C("#7c6f64"); t.lineNumberBackground = C("#282828");
+    t.fold = C("#665c54"); t.foldBackground = C("#3c3836");
+    using namespace Languages;
+    t.syntax[Default]   = C("#ebdbb2");
+    t.syntax[Comment]   = C("#928374");
+    t.syntax[Keyword]   = C("#fb4934");
+    t.syntax[Function]  = C("#b8bb26");
+    t.syntax[Type]      = C("#fabd2f");
+    t.syntax[Class]     = C("#fabd2f");
+    t.syntax[String]    = C("#b8bb26");
+    t.syntax[Doc]       = C("#b8bb26");
+    t.syntax[Number]    = C("#d3869b");
+    t.syntax[Constant]  = C("#d3869b");
+    t.syntax[Property]  = C("#83a598");
+    t.syntax[Tag]       = C("#8ec07c");
+    t.syntax[Attribute] = C("#fabd2f");
+    t.syntax[Preproc]   = C("#8ec07c");
+    t.syntax[Operator]  = C("#fe8019");
+    t.syntax[Builtin]   = C("#fe8019");
+    t.syntax[This]      = C("#fb4934");
+    t.syntax[Escape]    = C("#fe8019");
+    t.syntax[Regex]     = C("#b8bb26");
+    t.syntax[Link]      = C("#83a598");
+    t.syntax[Error]     = C("#fb4934");
+    t.syntax[Heading]   = C("#b8bb26");
+    t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Heading] = FsBold;
+    return t;
+}
+static Theme makeKanagawa()
+{
+    Theme t; t.name = QStringLiteral("Kanagawa");
+    t.window = C("#1f1f28"); t.windowText = C("#dcd7ba");
+    t.base = C("#1f1f28"); t.alternateBase = C("#16161d");
+    t.text = C("#c8c093"); t.button = C("#16161d"); t.buttonText = C("#dcd7ba");
+    t.highlight = C("#2d4f67"); t.highlightedText = C("#dcd7ba");
+    t.mid = C("#54546d"); t.midlight = C("#938aa9"); t.dark = C("#16161d");
+    t.shadow = C("#16161d"); t.link = C("#7fb4ca");
+    t.editorBackground = C("#1f1f28"); t.editorForeground = C("#dcd7ba");
+    t.caret = C("#dcd7ba"); t.selection = C("#2d4f67"); t.selectionText = C("#dcd7ba");
+    t.lineNumber = C("#54546d"); t.lineNumberBackground = C("#1f1f28");
+    t.fold = C("#54546d"); t.foldBackground = C("#2a2a37");
+    using namespace Languages;
+    t.syntax[Default]   = C("#dcd7ba");
+    t.syntax[Comment]   = C("#727169");
+    t.syntax[Keyword]   = C("#957fb8");
+    t.syntax[Function]  = C("#7e9cd8");
+    t.syntax[Type]      = C("#7aa89f");
+    t.syntax[Class]     = C("#e6c384");
+    t.syntax[String]    = C("#98bb6c");
+    t.syntax[Doc]       = C("#98bb6c");
+    t.syntax[Number]    = C("#d27e99");
+    t.syntax[Constant]  = C("#ffa066");
+    t.syntax[Property]  = C("#e6c384");
+    t.syntax[Tag]       = C("#e46876");
+    t.syntax[Attribute] = C("#ffa066");
+    t.syntax[Preproc]   = C("#7fb4ca");
+    t.syntax[Operator]  = C("#c0a36e");
+    t.syntax[Builtin]   = C("#7fb4ca");
+    t.syntax[This]      = C("#e46876");
+    t.syntax[Escape]    = C("#c0a36e");
+    t.syntax[Regex]     = C("#c0a36e");
+    t.syntax[Link]      = C("#7e9cd8");
+    t.syntax[Error]     = C("#e82424");
+    t.syntax[Heading]   = C("#7e9cd8");
+    t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Heading] = FsBold;
+    return t;
+}
+static Theme makeNightfox()
+{
+    Theme t; t.name = QStringLiteral("Nightfox");
+    t.window = C("#192330"); t.windowText = C("#cdcecf");
+    t.base = C("#192330"); t.alternateBase = C("#131a24");
+    t.text = C("#cdcecf"); t.button = C("#212e3f"); t.buttonText = C("#cdcecf");
+    t.highlight = C("#2b3b51"); t.highlightedText = C("#cdcecf");
+    t.mid = C("#526073"); t.midlight = C("#738091"); t.dark = C("#131a24");
+    t.shadow = C("#131a24"); t.link = C("#63cdcf");
+    t.editorBackground = C("#192330"); t.editorForeground = C("#cdcecf");
+    t.caret = C("#cdcecf"); t.selection = C("#2b3b51"); t.selectionText = C("#cdcecf");
+    t.lineNumber = C("#526073"); t.lineNumberBackground = C("#192330");
+    t.fold = C("#526073"); t.foldBackground = C("#212e3f");
+    using namespace Languages;
+    t.syntax[Default]   = C("#cdcecf");
+    t.syntax[Comment]   = C("#738091");
+    t.syntax[Keyword]   = C("#9d79d6");
+    t.syntax[Function]  = C("#719cd6");
+    t.syntax[Type]      = C("#63cdcf");
+    t.syntax[Class]     = C("#dbc077");
+    t.syntax[String]    = C("#81b29a");
+    t.syntax[Doc]       = C("#81b29a");
+    t.syntax[Number]    = C("#f4a261");
+    t.syntax[Constant]  = C("#f4a261");
+    t.syntax[Property]  = C("#719cd6");
+    t.syntax[Tag]       = C("#c94f6d");
+    t.syntax[Attribute] = C("#9d79d6");
+    t.syntax[Preproc]   = C("#63cdcf");
+    t.syntax[Operator]  = C("#aeb6c2");
+    t.syntax[Builtin]   = C("#63cdcf");
+    t.syntax[This]      = C("#c94f6d");
+    t.syntax[Escape]    = C("#63cdcf");
+    t.syntax[Regex]     = C("#81b29a");
+    t.syntax[Link]      = C("#719cd6");
+    t.syntax[Error]     = C("#c94f6d");
+    t.syntax[Heading]   = C("#719cd6");
+    t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Heading] = FsBold;
+    return t;
+}
+static Theme makeNord()
+{
+    Theme t; t.name = QStringLiteral("Nord");
+    t.window = C("#2e3440"); t.windowText = C("#d8dee9");
+    t.base = C("#2e3440"); t.alternateBase = C("#3b4252");
+    t.text = C("#e5e9f0"); t.button = C("#3b4252"); t.buttonText = C("#eceff4");
+    t.highlight = C("#434c5e"); t.highlightedText = C("#eceff4");
+    t.mid = C("#4c566a"); t.midlight = C("#81a1c1"); t.dark = C("#2e3440");
+    t.shadow = C("#2e3440"); t.link = C("#88c0d0");
+    t.editorBackground = C("#2e3440"); t.editorForeground = C("#d8dee9");
+    t.caret = C("#d8dee9"); t.selection = C("#434c5e"); t.selectionText = C("#eceff4");
+    t.lineNumber = C("#4c566a"); t.lineNumberBackground = C("#2e3440");
+    t.fold = C("#4c566a"); t.foldBackground = C("#3b4252");
+    using namespace Languages;
+    t.syntax[Default]   = C("#d8dee9");
+    t.syntax[Comment]   = C("#616e88");
+    t.syntax[Keyword]   = C("#81a1c1");
+    t.syntax[Function]  = C("#88c0d0");
+    t.syntax[Type]      = C("#8fbcbb");
+    t.syntax[Class]     = C("#8fbcbb");
+    t.syntax[String]    = C("#a3be8c");
+    t.syntax[Doc]       = C("#a3be8c");
+    t.syntax[Number]    = C("#b48ead");
+    t.syntax[Constant]  = C("#b48ead");
+    t.syntax[Property]  = C("#d8dee9");
+    t.syntax[Tag]       = C("#81a1c1");
+    t.syntax[Attribute] = C("#8fbcbb");
+    t.syntax[Preproc]   = C("#5e81ac");
+    t.syntax[Operator]  = C("#81a1c1");
+    t.syntax[Builtin]   = C("#88c0d0");
+    t.syntax[This]      = C("#81a1c1");
+    t.syntax[Escape]    = C("#ebcb8b");
+    t.syntax[Regex]     = C("#ebcb8b");
+    t.syntax[Link]      = C("#88c0d0");
+    t.syntax[Error]     = C("#bf616a");
+    t.syntax[Heading]   = C("#88c0d0");
+    t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Heading] = FsBold;
+    return t;
+}
+static Theme makeRosePine()
+{
+    Theme t; t.name = QStringLiteral("Rose Pine");
+    t.window = C("#191724"); t.windowText = C("#e0def4");
+    t.base = C("#191724"); t.alternateBase = C("#1f1d2e");
+    t.text = C("#e0def4"); t.button = C("#26233a"); t.buttonText = C("#e0def4");
+    t.highlight = C("#403d52"); t.highlightedText = C("#e0def4");
+    t.mid = C("#6e6a86"); t.midlight = C("#908caa"); t.dark = C("#191724");
+    t.shadow = C("#191724"); t.link = C("#9ccfd8");
+    t.editorBackground = C("#191724"); t.editorForeground = C("#e0def4");
+    t.caret = C("#e0def4"); t.selection = C("#403d52"); t.selectionText = C("#e0def4");
+    t.lineNumber = C("#6e6a86"); t.lineNumberBackground = C("#191724");
+    t.fold = C("#6e6a86"); t.foldBackground = C("#1f1d2e");
+    using namespace Languages;
+    t.syntax[Default]   = C("#e0def4");
+    t.syntax[Comment]   = C("#6e6a86");
+    t.syntax[Keyword]   = C("#31748f");
+    t.syntax[Function]  = C("#ebbcba");
+    t.syntax[Type]      = C("#9ccfd8");
+    t.syntax[Class]     = C("#9ccfd8");
+    t.syntax[String]    = C("#f6c177");
+    t.syntax[Doc]       = C("#f6c177");
+    t.syntax[Number]    = C("#f6c177");
+    t.syntax[Constant]  = C("#31748f");
+    t.syntax[Property]  = C("#9ccfd8");
+    t.syntax[Tag]       = C("#eb6f92");
+    t.syntax[Attribute] = C("#c4a7e7");
+    t.syntax[Preproc]   = C("#c4a7e7");
+    t.syntax[Operator]  = C("#908caa");
+    t.syntax[Builtin]   = C("#eb6f92");
+    t.syntax[This]      = C("#eb6f92");
+    t.syntax[Escape]    = C("#31748f");
+    t.syntax[Regex]     = C("#f6c177");
+    t.syntax[Link]      = C("#c4a7e7");
+    t.syntax[Error]     = C("#eb6f92");
+    t.syntax[Heading]   = C("#c4a7e7");
+    t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Heading] = FsBold;
+    return t;
+}
 Theme Theme::builtin(const QString &name)
 {
     if (name == QLatin1String("Tokyo Night")) return baseDark(name, C("#1a1b26"), C("#565f89"));
@@ -169,13 +449,23 @@ Theme Theme::builtin(const QString &name)
         {"#eff1f5","#e6e9ef","#dce0e8","#ccd0da","#acb0be","#9ca0b0","#7c7f93",
          "#4c4f69","#5c5f77","#6c6f85","#8839ef","#1e66f5","#40a02b","#df8e1d","#fe640b",
          "#04a5e5","#179299","#d20f39","#7287fd","#209fb5","#ea76cb"}, true);
+    if (name == QLatin1String("Dracula")) return makeDracula();
+    if (name == QLatin1String("Everforest")) return makeEverforest();
+    if (name == QLatin1String("Gruvbox")) return makeGruvbox();
+    if (name == QLatin1String("Kanagawa")) return makeKanagawa();
+    if (name == QLatin1String("Nightfox")) return makeNightfox();
+    if (name == QLatin1String("Nord")) return makeNord();
+    if (name == QLatin1String("Rose Pine")) return makeRosePine();
     return baseDark(QStringLiteral("Tokyo Night Storm"), C("#24283b"), C("#5f6996")); // default; comment from the Storm json
 }
 QStringList Theme::builtinNames()
 {
     return { QStringLiteral("Tokyo Night Storm"), QStringLiteral("Tokyo Night"), QStringLiteral("Tokyo Night Light"),
              QStringLiteral("Catppuccin Frappe"), QStringLiteral("Catppuccin Macchiato"),
-             QStringLiteral("Catppuccin Mocha"), QStringLiteral("Catppuccin Latte") };
+             QStringLiteral("Catppuccin Mocha"), QStringLiteral("Catppuccin Latte"),
+             QStringLiteral("Dracula"), QStringLiteral("Everforest"), QStringLiteral("Gruvbox"),
+             QStringLiteral("Kanagawa"), QStringLiteral("Nightfox"), QStringLiteral("Nord"),
+             QStringLiteral("Rose Pine") };
 }
 QString Theme::dir()
 {
@@ -238,6 +528,13 @@ bool Theme::ensureSamples()
     writeSample(d, QStringLiteral("catppuccin-macchiato.ini"),  builtin(QStringLiteral("Catppuccin Macchiato")));
     writeSample(d, QStringLiteral("catppuccin-mocha.ini"),      builtin(QStringLiteral("Catppuccin Mocha")));
     writeSample(d, QStringLiteral("catppuccin-latte.ini"),      builtin(QStringLiteral("Catppuccin Latte")));
+    writeSample(d, QStringLiteral("dracula.ini"),               builtin(QStringLiteral("Dracula")));
+    writeSample(d, QStringLiteral("everforest.ini"),            builtin(QStringLiteral("Everforest")));
+    writeSample(d, QStringLiteral("gruvbox.ini"),               builtin(QStringLiteral("Gruvbox")));
+    writeSample(d, QStringLiteral("kanagawa.ini"),              builtin(QStringLiteral("Kanagawa")));
+    writeSample(d, QStringLiteral("nightfox.ini"),              builtin(QStringLiteral("Nightfox")));
+    writeSample(d, QStringLiteral("nord.ini"),                  builtin(QStringLiteral("Nord")));
+    writeSample(d, QStringLiteral("rose-pine.ini"),             builtin(QStringLiteral("Rose Pine")));
     return true;
 }
 Theme Theme::load(const QString &name)
