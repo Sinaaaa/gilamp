@@ -50,6 +50,7 @@ private:
     void saveAsWithCallback(std::function<void(bool)> done);
     void doNewFile();
     void doOpenFile();
+    void openWithQtDialog();   // fallback when no xdg-desktop-portal is available
     void newFile();
     void openFile();
     bool openPath(const QString &path);
@@ -111,6 +112,7 @@ private:
     QFileSystemWatcher *m_watcher = nullptr;
     class QMessageBox *m_savePrompt = nullptr;
     class QFileDialog *m_fileDlg = nullptr;
+    QObject *m_portalDlg = nullptr;   // PortalFilePicker while the desktop's Open dialog is showing
     bool m_closeConfirmed = false;
     bool m_promptOpen = false;
     std::vector<std::function<void(bool)>> m_pendingPromptCallbacks; // callers queued while a prompt is open: never drop a Quit

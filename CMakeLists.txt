@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets DBus)
 find_package(Qt6 QUIET COMPONENTS Core5Compat) # some Scintilla versions want it
 
 # Scintilla source tree, see README for how to fetch it
@@ -38,6 +38,7 @@ target_include_directories(lexilla PRIVATE ${LEX}/lexlib ${LEX}/src ${SCI}/inclu
 add_executable(gilamp
   src/main.cpp
   src/MainWindow.cpp src/MainWindow.h
+  src/PortalFilePicker.cpp src/PortalFilePicker.h
   src/Config.cpp src/Config.h
   src/Languages.cpp src/Languages.h
   src/MarginGrip.h
@@ -50,7 +51,7 @@ target_compile_definitions(gilamp PRIVATE SCINTILLA_QT=1 MAKING_LIBRARY=1 _CRT_S
 target_include_directories(gilamp PRIVATE
   ${SCI}/include ${SCI}/src ${SCI}/qt/ScintillaEditBase ${LEX}/include src)
 target_compile_options(gilamp PRIVATE -include cstdint)  # GCC 13+: Scintilla omits <cstdint>
-target_link_libraries(gilamp PRIVATE Qt6::Widgets lexilla)
+target_link_libraries(gilamp PRIVATE Qt6::Widgets Qt6::DBus lexilla)
 if(TARGET Qt6::Core5Compat)
   target_link_libraries(gilamp PRIVATE Qt6::Core5Compat)
 endif()

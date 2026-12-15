@@ -5,6 +5,7 @@
 #include <QApplication>
 #include "MarginGrip.h"
 #include "Search.h"
+#include "PortalFilePicker.h"
 
 #include <QAction>
 #include <QCloseEvent>
@@ -807,7 +808,19 @@ void MainWindow::openFile()
 
 void MainWindow::doOpenFile()
 {
-    if (m_fileDlg) return;   // one file dialog at a time
+    if (m_fileDlg || m_portalDlg) return;   // one file dialog at a time
+    const QString start = m_path.isEmpty() ? QDir::homePath() : QFileInfo(m_path).absolutePath();
+    auto *p = new PortalFilePicker(this);   // the desktop's own chooser via xdg-desktop-portal
+    m_portalDlg = p;
+    connect(p, &PortalFilePicker::picked, this, [this](const QString &f){ openPath(f); });
+    connect(p, &PortalFilePicker::unavailable, this, [this]{ openWithQtDialog(); });
+    connect(p, &QObject::destroyed, this, [this]{ m_portalDlg = nullptr; });
+    p->openFile(tr("Open"), start);
+}
+
+void MainWindow::openWithQtDialog()
+{
+    if (m_fileDlg) return;
     auto *dlg = new QFileDialog(this);
     m_fileDlg = dlg;
     dlg->setAttribute(Qt::WA_DeleteOnClose);
