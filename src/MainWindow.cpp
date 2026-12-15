@@ -12,6 +12,8 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
+#include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPalette>
@@ -23,6 +25,7 @@
 #include <QGuiApplication>
 #include <QMouseEvent>
 #include <QTimer>
+#include <QVBoxLayout>
 #include <algorithm>
 #include <string>
 
@@ -41,7 +44,7 @@ MainWindow::MainWindow(const QString &initialFile)
     QMenu *file = menuBar()->addMenu(tr("File"));
     file->addAction(tr("New"),        QKeySequence::New,    this, &MainWindow::newFile);
     file->addAction(tr("Open..."),    QKeySequence::Open,   this, &MainWindow::openFile);
-    file->addAction(tr("Save"),       QKeySequence::Save,   this, &MainWindow::save);
+    m_saveAct = file->addAction(tr("Save"), QKeySequence::Save, this, &MainWindow::save);
     file->addAction(tr("Save As..."), QKeySequence::SaveAs, this, &MainWindow::saveAs);
     file->addAction(tr("Quit"),       QKeySequence::Quit,   this, &QWidget::close);
 
@@ -62,10 +65,27 @@ MainWindow::MainWindow(const QString &initialFile)
     search->addAction(tr("Find Previous"),  QKeySequence::FindPrevious, this, [this]{ findStep(false); });
     search->addAction(tr("Replace..."),     QKeySequence(Qt::CTRL | Qt::Key_H), this, &MainWindow::showReplace);
 
-    m_split = new QSplitter(Qt::Vertical, this);   // cheap; the editor and results bar are added later
+    // Central area: optional "Read Only Mode!" banner on top, then the editor/results splitter.
+    auto *central = new QWidget(this);
+    auto *vlay = new QVBoxLayout(central);
+    vlay->setContentsMargins(0, 0, 0, 0);
+    vlay->setSpacing(0);
+
+    m_staleBanner = new QLabel(tr("Read Only Mode!"), central);
+    m_staleBanner->setAlignment(Qt::AlignCenter);
+    m_staleBanner->setAutoFillBackground(true);
+    m_staleBanner->hide();
+    vlay->addWidget(m_staleBanner);
+
+    m_split = new QSplitter(Qt::Vertical, central);   // cheap; the editor and results bar are added later
     m_split->setChildrenCollapsible(false);
     m_split->setHandleWidth(3);
-    setCentralWidget(m_split);
+    vlay->addWidget(m_split, 1);
+
+    setCentralWidget(central);
+
+    m_watcher = new QFileSystemWatcher(this);
+    connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &MainWindow::onFileChanged);
 
     updateTitle();
 
@@ -154,6 +174,10 @@ void MainWindow::applyTheme()
     if (m_ed) { m_ed->setPalette(pal); m_ed->viewport()->setPalette(pal); m_ed->viewport()->setAutoFillBackground(true); }
     // No Fusion/native white leftovers: the bar paints from the palette.
     menuBar()->setAutoFillBackground(true);
+
+    // Refresh the read-only banner colours/font if it is currently visible.
+    if (m_externallyModified)
+        setExternallyModified(true);   // re-applies font + palette from the new theme
 }
 void MainWindow::applyMenuFont()
 {
@@ -531,6 +555,55 @@ void MainWindow::updateTitle()
     setWindowTitle(name + QStringLiteral("[*] - GiLamp"));
 }
 
+void MainWindow::setExternallyModified(bool on)
+{
+    m_externallyModified = on;
+    if (m_saveAct) m_saveAct->setEnabled(!on);
+    if (m_staleBanner) {
+        m_staleBanner->setVisible(on);
+        if (on) {
+            // Large red warning using the theme's error colour and 2× text font size.
+            QFont f(m_cfg.fontFamily);
+            f.setPointSize(qMax(12, m_cfg.fontSize * 2));
+            f.setBold(true);
+            m_staleBanner->setFont(f);
+            QPalette pal = m_staleBanner->palette();
+            const QColor err = m_theme.syntax[Languages::Error];
+            pal.setColor(QPalette::WindowText, err);
+            // Slight tint of the error colour on the banner background so it stands out.
+            QColor bg = m_theme.window;
+            bg.setRed(qMin(255, bg.red() + 40));
+            bg.setGreen(qMax(0, bg.green() - 10));
+            bg.setBlue(qMax(0, bg.blue() - 10));
+            pal.setColor(QPalette::Window, bg);
+            m_staleBanner->setPalette(pal);
+        }
+    }
+}
+
+void MainWindow::watchCurrentPath()
+{
+    if (!m_watcher) return;
+    const QStringList watched = m_watcher->files();
+    if (!watched.isEmpty())
+        m_watcher->removePaths(watched);
+    if (!m_path.isEmpty() && QFileInfo::exists(m_path))
+        m_watcher->addPath(m_path);
+}
+
+void MainWindow::onFileChanged(const QString &path)
+{
+    if (path != m_path) return;
+    // Some platforms remove the path after a change; put it back.
+    if (m_watcher && !m_watcher->files().contains(path) && QFileInfo::exists(path))
+        m_watcher->addPath(path);
+    if (m_ignoreNextChange) {
+        m_ignoreNextChange = false;
+        return;
+    }
+    setExternallyModified(true);
+}
+
 bool MainWindow::maybeSave()
 {
     if (!m_ed || !sci(SCI_GETMODIFY)) return true;
@@ -555,6 +628,8 @@ void MainWindow::newFile()
     m_path.clear();
     hideResults();
     setLanguageFor(QString());
+    setExternallyModified(false);
+    watchCurrentPath();
     updateLineMargin();
     updateTitle();
 }
@@ -597,11 +672,18 @@ bool MainWindow::openPath(const QString &path)
     hideResults();
     setLanguageFor(path, data.size());
     updateLineMargin();
+    setExternallyModified(false);
+    watchCurrentPath();
     updateTitle();
     return true;
 }
 
-bool MainWindow::save()   { return m_path.isEmpty() ? saveAs() : saveTo(m_path); }
+bool MainWindow::save()
+{
+    if (m_path.isEmpty() || m_externallyModified)
+        return saveAs();
+    return saveTo(m_path);
+}
 
 bool MainWindow::saveAs()
 {
@@ -615,18 +697,26 @@ bool MainWindow::saveAs()
 bool MainWindow::saveTo(const QString &path)
 {
     if (!m_ed) return false;
+    // Refuse ordinary Save when the file was changed externally; force the caller to use Save As.
+    if (m_externallyModified && path == m_path)
+        return false;
+
     const intptr_t len = sci(SCI_GETLENGTH);
     QByteArray buf(int(len) + 1, '\0');
     sci(SCI_GETTEXT, len + 1, reinterpret_cast<intptr_t>(buf.data()));
 
+    m_ignoreNextChange = true;                      // our own write must not trip the watcher
     QSaveFile f(path);                              // atomic write
     if (!f.open(QIODevice::WriteOnly) || f.write(buf.constData(), len) != len || !f.commit()) {
+        m_ignoreNextChange = false;
         QMessageBox::critical(this, tr("GiLamp"), tr("Cannot save %1:\n%2").arg(path, f.errorString()));
         return false;
     }
     sci(SCI_SETSAVEPOINT);
     m_path = path;
     setLanguageFor(path, len);
+    setExternallyModified(false);
+    watchCurrentPath();
     updateTitle();
     return true;
 }

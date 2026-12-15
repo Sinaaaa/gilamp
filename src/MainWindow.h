@@ -8,6 +8,9 @@ class ScintillaEditBase;
 class MarginGrip;
 class QSplitter;
 class QTimer;
+class QLabel;
+class QFileSystemWatcher;
+class QAction;
 class SearchDialog;
 class ReplaceDialog;
 struct SearchOptions;
@@ -62,6 +65,9 @@ private:
     void syncHScrollInset();         // bottom scrollbar starts where the gutter ends
     void rubberStop();
     void rubberTick();
+    void setExternallyModified(bool on);
+    void watchCurrentPath();
+    void onFileChanged(const QString &path);
 
     ScintillaEditBase *m_ed = nullptr;
     const Languages::Lang *m_lang = nullptr;
@@ -93,4 +99,9 @@ private:
     Theme   m_theme;
     QString m_path;
     QString m_initialFile;
+    QFileSystemWatcher *m_watcher = nullptr;
+    QLabel *m_staleBanner = nullptr;
+    QAction *m_saveAct = nullptr;
+    bool    m_externallyModified = false;
+    bool    m_ignoreNextChange = false;   // suppress the notification from our own save
 };
