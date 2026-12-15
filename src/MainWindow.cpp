@@ -11,12 +11,14 @@
 #include <QFile>
 #include <QDir>
 #include <QFileDialog>
+#include <QPointer>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPalette>
+#include <QResizeEvent>
 #include <QScrollBar>
 #include <QSplitter>
 #include <QSaveFile>
@@ -71,17 +73,24 @@ MainWindow::MainWindow(const QString &initialFile)
     vlay->setContentsMargins(0, 0, 0, 0);
     vlay->setSpacing(0);
 
+    // Persistent stale banner: STAYS in the layout, keeps pushing text down. Unchanged.
     m_staleBanner = new QLabel(tr("Read Only Mode!"), central);
     m_staleBanner->setAlignment(Qt::AlignCenter);
     m_staleBanner->setAutoFillBackground(true);
     m_staleBanner->hide();
     vlay->addWidget(m_staleBanner);
 
+    // Transient toast: floating overlay, NOT in the layout, so it never pushes text down.
     m_toast = new QLabel(central);
     m_toast->setAlignment(Qt::AlignCenter);
     m_toast->setAutoFillBackground(true);
+    m_toast->setAttribute(Qt::WA_TransparentForMouseEvents); // clicks pass through to the editor
     m_toast->hide();
-    vlay->addWidget(m_toast);
+    // Deliberately NOT added to vlay.
+
+    m_toastTimer = new QTimer(this);
+    m_toastTimer->setSingleShot(true);
+    connect(m_toastTimer, &QTimer::timeout, m_toast, &QLabel::hide);
 
     m_split = new QSplitter(Qt::Vertical, central);
     m_split->setChildrenCollapsible(false);
@@ -139,6 +148,7 @@ intptr_t MainWindow::sci(unsigned msg, uintptr_t w, intptr_t l) const
 
 int MainWindow::foldWidth() const
 { return qBound(6, qRound(kFoldWidth * m_cfg.gutterFontSize / 10.0), 96); }
+
 void MainWindow::applyGutterDefaultWidth()
 {
     m_gutterHidden = false;
@@ -150,11 +160,10 @@ void MainWindow::applyGutterDefaultWidth()
         m_userMarginSet = true;
     }
 }
+
 void MainWindow::applyTheme()
 {
     // Whole window from ONE palette: menu bar, dialogs, editor chrome.
-    // Without this, Qt falls back to the OS light palette for the bar /
-    // dialogs and you get the bright white strips around a dark editor.
     m_theme = Theme::load(m_cfg.theme);
     if (m_cfg.hotSwap) m_theme.hotSwapGreenPurple();
     QPalette pal;
@@ -185,6 +194,7 @@ void MainWindow::applyTheme()
     if (m_externallyModified)
         setExternallyModified(true);
 }
+
 void MainWindow::applyMenuFont()
 {
     QFont f(m_cfg.menuFontFamily);
@@ -198,14 +208,9 @@ void MainWindow::applyMenuFont()
     //    and the popups painted over whatever was underneath them and
     //    left the smeared band visible under File/Edit when closed.
     // This stylesheet therefore defines BOTH explicitly, using the
-    // palette so light/dark themes still work:
-    //  * background: palette(window) on bar + menus -> opaque, repaints cleanly.
-    //  * :selected / :pressed -> palette(highlight) + highlighted-text,
-    //    i.e. the same blue hover you had before the stylesheet.
-    //  * :separator -> height 0, so even a leftover separator is invisible.
-    //  * icon/indicator -> 0, so no blank icon gutter on the left.
+    // palette so light/dark themes still work.
     QString css = QStringLiteral(
-        "QMenuBar { background: %1; color: %6; padding: 0px; margin: 0px; border: none; }"   // top labels: comment colour
+        "QMenuBar { background: %1; color: %6; padding: 0px; margin: 0px; border: none; }"
         "QMenuBar::item { padding: 1px 8px 1px 8px; margin: 0px; background: transparent; }"
         "QMenuBar::item:selected, QMenuBar::item:pressed { background: %3; color: %4; }"
         "QMenu { background: %1; color: %2; padding: 2px; margin: 0px; border: 1px solid %5; }"
@@ -224,6 +229,7 @@ void MainWindow::applyMenuFont()
     menuBar()->updateGeometry();
     menuBar()->update();
 }
+
 void MainWindow::setupMargins()
 {
     // 0: line numbers (right-aligned by Scintilla), 1: unused, 2: fold strip
@@ -396,7 +402,7 @@ static QString scrollbarCss(const Theme &t, int hInset = 0)   // hInset: left ga
         "QScrollBar:vertical { background: %1; width: 10px; margin: 0; border: none; }"
         "QScrollBar:horizontal { background: %1; height: 6px; margin: 0 0 0 %4px; border: none; }"
         "QScrollBar::handle:vertical { background: %2; border: none; border-radius: 4px; min-height: 28px; margin: 1px; }"
-        "QScrollBar::handle:horizontal { background: %2; border: none; border-radius: 2px; min-width: 28px; margin: 1px; }"   // 4px tall: half of the vertical handle
+        "QScrollBar::handle:horizontal { background: %2; border: none; border-radius: 2px; min-width: 28px; margin: 1px; }"
         "QScrollBar::handle:hover, QScrollBar::handle:pressed { background: %3; }"
         "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }"
         "QScrollBar::add-page, QScrollBar::sub-page { background: none; }")
@@ -609,6 +615,17 @@ void MainWindow::onFileChanged(const QString &path)
     setExternallyModified(true);
 }
 
+void MainWindow::positionToast()
+{
+    if (!m_toast || !m_split) return;
+    // Full-width strip across the top of the editor/results area.
+    // `central` already excludes the menu bar, and m_split starts
+    // below the (persistent) stale banner, so this sits above the text.
+    m_toast->setFixedWidth(m_split->width());
+    m_toast->adjustSize();
+    m_toast->move(m_split->x(), m_split->y());
+}
+
 void MainWindow::showToast(const QString &text)
 {
     if (!m_toast) return;
@@ -628,30 +645,129 @@ void MainWindow::showToast(const QString &text)
     bg.setBlue(qMax(0, bg.blue() - 10));
     pal.setColor(QPalette::Window, bg);
     m_toast->setPalette(pal);
+    positionToast();
+    m_toast->raise();   // above the editor / results splitter
     m_toast->show();
-    // Auto-hide after 300 ms.
-    QTimer::singleShot(300, m_toast, &QLabel::hide);
+    // Auto-hide after 500 ms. Restarting (not stacking) means a second
+    // save/replace within 500 ms gets a full fresh 500 ms.
+    if (m_toastTimer) m_toastTimer->start(500);
 }
 
-bool MainWindow::maybeSave()
+void MainWindow::resizeEvent(QResizeEvent *e)
+{
+    QMainWindow::resizeEvent(e);
+    if (m_toast && m_toast->isVisible())
+        positionToast();
+}
+
+// Focus policy for ALL popups in this file:
+//  - Never exec() a dialog. exec() runs a local event loop that grabs
+//    keyboard focus and forces activation, bypassing the window manager.
+//  - Never raise() / activateWindow() / setFocus() a dialog.
+//  - Create the dialog on the heap, WA_DeleteOnClose, WindowModality
+//    NonModal, and show()/open() it. The window manager then decides
+//    placement, stacking and focus, exactly like any other window.
+//  - Because nothing blocks, every flow that used to wait on a dialog
+//    now continues in a callback (see promptMaybeSave / saveAsWithCallback).
+void MainWindow::promptMaybeSave(std::function<void(bool)> done)
 {
     // In read-only mode the buffer is stale; do not nag about "unsaved changes".
-    if (!m_ed || m_externallyModified || !sci(SCI_GETMODIFY)) return true;
-    const auto r = QMessageBox::warning(this, tr("GiLamp"),
-        tr("The document has unsaved changes."),
-        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
-    if (r == QMessageBox::Save) return save();
-    return r == QMessageBox::Discard;
+    if (!m_ed || m_externallyModified || !sci(SCI_GETMODIFY)) { done(true); return; }
+    if (m_promptOpen) {
+        // BUG THAT WAS HERE: `if (m_promptOpen) return;` dropped this
+        // caller's `done` without ever calling it. Sequence that bit:
+        // file 1 (mime-opened, edited) -> Open -> unsaved prompt still
+        // open/unanswered (NonModal, WM decides focus, so it can sit
+        // unnoticed) -> Quit -> dropped, nothing happens -> user
+        // answers the Open prompt (its answer goes to the Open flow,
+        // not to Quit) -> Quit again -> no prompt open, file 2
+        // unmodified -> quits with no warning. Queue instead: when
+        // the open prompt is answered, every pending caller gets the
+        // same answer (Discard/Save means "proceed", Cancel means "stop").
+        m_pendingPromptCallbacks.push_back(std::move(done));
+        return;
+    }
+    m_promptOpen = true;
+    auto *box = new QMessageBox(this);
+    m_savePrompt = box;
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setWindowModality(Qt::NonModal);
+    box->setIcon(QMessageBox::Warning);
+    box->setWindowTitle(tr("GiLamp"));
+    box->setText(tr("The document has unsaved changes."));
+    box->setStandardButtons(QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    // Deliberately no setDefaultButton / setFocus / activateWindow: the WM decides.
+    // Exactly-once answer: buttonClicked and destroyed can both fire for
+    // one box (button -> close -> delete). Without this guard `done`
+    // could run twice and e.g. close() twice.
+    auto answered = std::make_shared<bool>(false);
+    // `done` is the opener's callback (e.g. Quit). It MUST be called:
+    // the previous version's answer() only ran the queued callbacks
+    // and never called `done`, so Discard answered nobody and the
+    // window never closed.
+    auto answer = [this, answered, done](bool ok){
+        if (*answered) return;
+        *answered = true;
+        m_savePrompt = nullptr;
+        m_promptOpen = false;
+        auto pending = std::move(m_pendingPromptCallbacks);
+        m_pendingPromptCallbacks.clear();
+        // The caller that opened the prompt gets the answer first;
+        // queued callers (e.g. a Quit pressed while the prompt was
+        // already open) get it right after, in order.
+        done(ok);
+        for (auto &cb : pending) cb(ok);
+    };
+    connect(box, &QMessageBox::buttonClicked, this, [this, answer, box](QAbstractButton *b){
+        const auto r = box->standardButton(b);
+        if (r == QMessageBox::Discard) { answer(true); return; }
+        if (r == QMessageBox::Save) {
+            // Save may itself open the (non-modal) Save As dialog; only
+            // answer the original question once that has finished.
+            // Keep the prompt marked open until then so a second
+            // Quit queues instead of opening a second prompt.
+            m_promptOpen = true;
+            if (m_path.isEmpty() || m_externallyModified)
+                saveAsWithCallback([answer](bool ok){ answer(ok); });
+            else
+                answer(saveTo(m_path));
+            return;
+        }
+        answer(false);   // Cancel
+    });
+    connect(box, &QMessageBox::destroyed, this, [answer]{
+        answer(false);   // closed via X / window teardown: same as Cancel
+    });
+    box->show();   // not exec(): no focus grab, no local event loop
 }
 
 void MainWindow::closeEvent(QCloseEvent *e)
 {
-    maybeSave() ? e->accept() : e->ignore();
+    if (m_closeConfirmed) { e->accept(); return; }
+    // Cannot block for the answer: ignore for now, close in the callback.
+    e->ignore();
+    promptMaybeSave([this](bool ok){
+        if (!ok) return;
+        m_closeConfirmed = true;
+        // NEVER close() synchronously here: when the document is
+        // unmodified, promptMaybeSave calls this callback synchronously
+        // from inside closeEvent, and a re-entrant close() from inside
+        // its own closeEvent is swallowed by Qt — while
+        // m_closeConfirmed is already true, so the NEXT Quit then quits
+        // with no prompt even if you edited in between. Defer to the
+        // next event-loop turn, when no closeEvent is on the stack.
+        QTimer::singleShot(0, this, [this]{ close(); });
+    });
 }
 
 void MainWindow::newFile()
 {
-    if (!m_ed || !maybeSave()) return;
+    if (!m_ed) return;
+    promptMaybeSave([this](bool ok){ if (ok) doNewFile(); });
+}
+
+void MainWindow::doNewFile()
+{
     sci(SCI_CLEARALL);
     sci(SCI_EMPTYUNDOBUFFER);
     sci(SCI_SETSAVEPOINT);
@@ -675,19 +791,46 @@ static void setupHiddenFileDialog(QFileDialog &dlg, const QString &title, const 
     dlg.setFilter(QDir::Files | QDir::AllDirs | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
     dlg.setViewMode(QFileDialog::Detail);
 }
+
 void MainWindow::openFile()
 {
-    if (!m_ed || !maybeSave()) return;
-    QFileDialog dlg(this);
-    setupHiddenFileDialog(dlg, tr("Open"), m_path.isEmpty() ? QDir::homePath() : QFileInfo(m_path).absolutePath(), QFileDialog::ExistingFile);
-    if (dlg.exec() == QDialog::Accepted && !dlg.selectedFiles().isEmpty()) openPath(dlg.selectedFiles().constFirst());
+    if (!m_ed) return;
+    promptMaybeSave([this](bool ok){ if (ok) doOpenFile(); });
+}
+
+void MainWindow::doOpenFile()
+{
+    if (m_fileDlg) return;   // one file dialog at a time
+    auto *dlg = new QFileDialog(this);
+    m_fileDlg = dlg;
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowModality(Qt::NonModal);
+    setupHiddenFileDialog(*dlg, tr("Open"), m_path.isEmpty() ? QDir::homePath() : QFileInfo(m_path).absolutePath(), QFileDialog::ExistingFile);
+    // No raise()/activateWindow()/setFocus(): the WM decides focus.
+    connect(dlg, &QFileDialog::fileSelected, this, [this](const QString &f){ openPath(f); });
+    connect(dlg, &QFileDialog::destroyed, this, [this]{ m_fileDlg = nullptr; });
+    dlg->open();   // not exec(): non-modal, no focus grab
+}
+
+// Non-modal error popup: QMessageBox::critical() is a blocking exec() call,
+// so it grabs focus exactly like the dialogs this file now avoids.
+static void showCritical(QWidget *parent, const QString &title, const QString &text)
+{
+    auto *box = new QMessageBox(parent);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setWindowModality(Qt::NonModal);
+    box->setIcon(QMessageBox::Critical);
+    box->setWindowTitle(title);
+    box->setText(text);
+    box->setStandardButtons(QMessageBox::Ok);
+    box->show();
 }
 
 bool MainWindow::openPath(const QString &path)
 {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
-        QMessageBox::critical(this, tr("GiLamp"), tr("Cannot open %1:\n%2").arg(path, f.errorString()));
+        showCritical(this, tr("GiLamp"), tr("Cannot open %1:\n%2").arg(path, f.errorString()));
         return false;
     }
     const QByteArray data = f.readAll();
@@ -708,20 +851,37 @@ bool MainWindow::openPath(const QString &path)
     return true;
 }
 
-bool MainWindow::save()
+void MainWindow::save()
 {
     if (m_path.isEmpty() || m_externallyModified)
-        return saveAs();
-    return saveTo(m_path);
+        saveAs();
+    else
+        saveTo(m_path);
 }
 
-bool MainWindow::saveAs()
+void MainWindow::saveAs()
 {
-    QFileDialog dlg(this);
-    setupHiddenFileDialog(dlg, tr("Save As"), m_path.isEmpty() ? QDir::homePath() : m_path, QFileDialog::AnyFile);
-    dlg.setAcceptMode(QFileDialog::AcceptSave);
-    if (dlg.exec() != QDialog::Accepted || dlg.selectedFiles().isEmpty()) return false;
-    return saveTo(dlg.selectedFiles().constFirst());
+    saveAsWithCallback([](bool){});
+}
+
+// NOTE: deliberately NOT named saveAs(...) — a second saveAs overload
+// made QMenu::addAction(..., &MainWindow::saveAs) ambiguous and failed
+// to compile ("no matching function for call to addAction", unresolved
+// overloaded function type). The callback form has its own name.
+void MainWindow::saveAsWithCallback(std::function<void(bool)> done)
+{
+    if (m_fileDlg) { done(false); return; }   // one file dialog at a time
+    auto *dlg = new QFileDialog(this);
+    m_fileDlg = dlg;
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowModality(Qt::NonModal);
+    setupHiddenFileDialog(*dlg, tr("Save As"), m_path.isEmpty() ? QDir::homePath() : m_path, QFileDialog::AnyFile);
+    dlg->setAcceptMode(QFileDialog::AcceptSave);
+    // No raise()/activateWindow()/setFocus(): the WM decides focus.
+    connect(dlg, &QFileDialog::fileSelected, this, [this, done](const QString &f){ done(saveTo(f)); });
+    connect(dlg, &QFileDialog::rejected, this, [done]{ done(false); });
+    connect(dlg, &QFileDialog::destroyed, this, [this]{ m_fileDlg = nullptr; });
+    dlg->open();   // not exec(): non-modal, no focus grab
 }
 
 bool MainWindow::saveTo(const QString &path)
@@ -738,7 +898,7 @@ bool MainWindow::saveTo(const QString &path)
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly) || f.write(buf.constData(), len) != len || !f.commit()) {
         m_ignoreNextChange = false;
-        QMessageBox::critical(this, tr("GiLamp"), tr("Cannot save %1:\n%2").arg(path, f.errorString()));
+        showCritical(this, tr("GiLamp"), tr("Cannot save %1:\n%2").arg(path, f.errorString()));
         return false;
     }
     sci(SCI_SETSAVEPOINT);
@@ -753,21 +913,24 @@ bool MainWindow::saveTo(const QString &path)
 
 void MainWindow::preferences()
 {
-    PreferencesDialog dlg(m_cfg, this);
-    if (dlg.exec() != QDialog::Accepted) return;
+    // Same no-grab policy: heap dialog, non-modal, open() instead of exec().
+    auto *dlg = new PreferencesDialog(m_cfg, this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowModality(Qt::NonModal);
     const int oldDefault = m_cfg.gutterDefaultWidth;
-    dlg.apply(m_cfg);
-    m_cfg.save();
-    applyTheme();
-    applyStyles();
-    applyMenuFont();
-    applySearchFont();
-    if (m_cfg.gutterDefaultWidth != oldDefault) { applyGutterDefaultWidth(); updateLineMargin(true); }
+    connect(dlg, &QDialog::accepted, this, [this, dlg, oldDefault]{
+        dlg->apply(m_cfg);
+        m_cfg.save();
+        applyTheme();
+        applyStyles();
+        applyMenuFont();
+        applySearchFont();
+        if (m_cfg.gutterDefaultWidth != oldDefault) { applyGutterDefaultWidth(); updateLineMargin(true); }
+    });
+    dlg->open();
 }
 
-// ---------------------------------------------------------------------------------------------
 // Search
-// ---------------------------------------------------------------------------------------------
 static QString unescapeSeq(const QString &s)       // \n \r \t \\ \xHH \uHHHH
 {
     QString out;
@@ -794,10 +957,12 @@ static QString unescapeSeq(const QString &s)       // \n \r \t \\ \xHH \uHHHH
     }
     return out;
 }
+
 static QByteArray searchPattern(const SearchOptions &o)
 {
     return (o.escapes && !o.regex ? unescapeSeq(o.text) : o.text).toUtf8();
 }
+
 static int searchFlags(const SearchOptions &o)
 {
     int f = 0;
@@ -949,9 +1114,7 @@ void MainWindow::showResultsBar(int percent, bool onlyIfHidden)
     m_split->setSizes({ h - bar, bar });
 }
 
-// ---------------------------------------------------------------------------------------------
 // Replace
-// ---------------------------------------------------------------------------------------------
 static QByteArray replacementText(const SearchOptions &o, const QString &r)
 {
     return (o.escapes && !o.regex ? unescapeSeq(r) : r).toUtf8();   // regex: \1.. handled by Scintilla

@@ -1,5 +1,7 @@
 #pragma once
 #include <QElapsedTimer>
+#include <functional>
+#include <vector>
 #include <QMainWindow>
 #include "Config.h"
 #include "Theme.h"
@@ -25,6 +27,7 @@ public:
 protected:
     void closeEvent(QCloseEvent *e) override;
     bool eventFilter(QObject *o, QEvent *e) override;
+    void resizeEvent(QResizeEvent *e) override;   // NEW: keep the floating toast positioned on resize
 
 private:
     intptr_t sci(unsigned msg, uintptr_t w = 0, intptr_t l = 0) const;
@@ -41,12 +44,17 @@ private:
     void setupMargins();
     void positionGrip();
     int  numberWidthNeeded() const;
-    bool maybeSave();
+    // Async, non-focus-grabbing prompts: callback runs after the user answers.
+    // Never exec(), never raise()/activateWindow()/setFocus() on a dialog.
+    void promptMaybeSave(std::function<void(bool)> done);
+    void saveAsWithCallback(std::function<void(bool)> done);
+    void doNewFile();
+    void doOpenFile();
     void newFile();
     void openFile();
     bool openPath(const QString &path);
-    bool save();
-    bool saveAs();
+    void save();
+    void saveAs();
     bool saveTo(const QString &path);
     void preferences();
     void updateTitle();
@@ -68,7 +76,8 @@ private:
     void setExternallyModified(bool on);
     void watchCurrentPath();
     void onFileChanged(const QString &path);
-    void showToast(const QString &text);   // brief orange banner (save / replace count)
+    void showToast(const QString &text);   // brief orange banner (save / replace count), 500 ms, floating overlay
+    void positionToast();                  // NEW: place the floating toast over the top of the editor
 
     ScintillaEditBase *m_ed = nullptr;
     const Languages::Lang *m_lang = nullptr;
@@ -100,8 +109,14 @@ private:
     QString m_path;
     QString m_initialFile;
     QFileSystemWatcher *m_watcher = nullptr;
+    class QMessageBox *m_savePrompt = nullptr;
+    class QFileDialog *m_fileDlg = nullptr;
+    bool m_closeConfirmed = false;
+    bool m_promptOpen = false;
+    std::vector<std::function<void(bool)>> m_pendingPromptCallbacks; // callers queued while a prompt is open: never drop a Quit
     QLabel *m_staleBanner = nullptr;   // persistent "Read Only Mode!"
     QLabel *m_toast = nullptr;         // brief "File Saved" / "Replaced N strings"
+    QTimer *m_toastTimer = nullptr;    // NEW: single-shot 500 ms timer, restarted on every showToast()
     QAction *m_saveAct = nullptr;
     bool    m_externallyModified = false;
     bool    m_ignoreNextChange = false;
