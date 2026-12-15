@@ -5,13 +5,12 @@
 #include <QApplication>
 #include "MarginGrip.h"
 #include "Search.h"
-#include "PortalFilePicker.h"
+#include "FilePicker.h"
 
 #include <QAction>
 #include <QCloseEvent>
 #include <QFile>
 #include <QDir>
-#include <QFileDialog>
 #include <QPointer>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -788,18 +787,6 @@ void MainWindow::doNewFile()
     updateTitle();
 }
 
-// Hidden files/folders ALWAYS shown. Stack dialog on purpose: a heap dialog
-// deleted on close would be a use-after-free after exec() returns.
-static void setupHiddenFileDialog(QFileDialog &dlg, const QString &title, const QString &startPath, QFileDialog::FileMode mode)
-{
-    dlg.setWindowTitle(title);
-    dlg.setDirectory(startPath);
-    dlg.setOption(QFileDialog::DontUseNativeDialog);
-    dlg.setFileMode(mode);
-    dlg.setFilter(QDir::Files | QDir::AllDirs | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
-    dlg.setViewMode(QFileDialog::Detail);
-}
-
 void MainWindow::openFile()
 {
     if (!m_ed) return;
@@ -808,28 +795,14 @@ void MainWindow::openFile()
 
 void MainWindow::doOpenFile()
 {
-    if (m_fileDlg || m_portalDlg) return;   // one file dialog at a time
-    const QString start = m_path.isEmpty() ? QDir::homePath() : QFileInfo(m_path).absolutePath();
-    auto *p = new PortalFilePicker(this);   // the desktop's own chooser via xdg-desktop-portal
-    m_portalDlg = p;
-    connect(p, &PortalFilePicker::picked, this, [this](const QString &f){ openPath(f); });
-    connect(p, &PortalFilePicker::unavailable, this, [this]{ openWithQtDialog(); });
-    connect(p, &QObject::destroyed, this, [this]{ m_portalDlg = nullptr; });
-    p->openFile(tr("Open"), start);
-}
-
-void MainWindow::openWithQtDialog()
-{
-    if (m_fileDlg) return;
-    auto *dlg = new QFileDialog(this);
+    if (m_fileDlg) return;   // one file dialog at a time
+    auto *dlg = new FilePicker(FilePicker::Open, this);   // self-deleting, non-modal
     m_fileDlg = dlg;
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->setWindowModality(Qt::NonModal);
-    setupHiddenFileDialog(*dlg, tr("Open"), m_path.isEmpty() ? QDir::homePath() : QFileInfo(m_path).absolutePath(), QFileDialog::ExistingFile);
-    // No raise()/activateWindow()/setFocus(): the WM decides focus.
-    connect(dlg, &QFileDialog::fileSelected, this, [this](const QString &f){ openPath(f); });
-    connect(dlg, &QFileDialog::destroyed, this, [this]{ m_fileDlg = nullptr; });
-    dlg->show();   // NOT open(): QDialog::open() is modal by definition and overrides NonModal
+    dlg->setStart(FilePicker::defaultStartDir());          // ~/Downloads if present, else home
+    // No raise()/activateWindow(): the WM decides focus.
+    connect(dlg, &FilePicker::picked, this, [this](const QString &f){ openPath(f); });
+    connect(dlg, &QObject::destroyed, this, [this]{ m_fileDlg = nullptr; });
+    dlg->show();
 }
 
 // Non-modal error popup: QMessageBox::critical() is a blocking exec() call,
@@ -891,17 +864,15 @@ void MainWindow::saveAs()
 void MainWindow::saveAsWithCallback(std::function<void(bool)> done)
 {
     if (m_fileDlg) { done(false); return; }   // one file dialog at a time
-    auto *dlg = new QFileDialog(this);
+    auto *dlg = new FilePicker(FilePicker::Save, this);
     m_fileDlg = dlg;
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->setWindowModality(Qt::NonModal);
-    setupHiddenFileDialog(*dlg, tr("Save As"), m_path.isEmpty() ? QDir::homePath() : m_path, QFileDialog::AnyFile);
-    dlg->setAcceptMode(QFileDialog::AcceptSave);
-    // No raise()/activateWindow()/setFocus(): the WM decides focus.
-    connect(dlg, &QFileDialog::fileSelected, this, [this, done](const QString &f){ done(saveTo(f)); });
-    connect(dlg, &QFileDialog::rejected, this, [done]{ done(false); });
-    connect(dlg, &QFileDialog::destroyed, this, [this]{ m_fileDlg = nullptr; });
-    dlg->show();   // NOT open(): QDialog::open() is modal by definition and overrides NonModal
+    if (m_path.isEmpty()) dlg->setStart(FilePicker::defaultStartDir());
+    else                  dlg->setStart(QFileInfo(m_path).absolutePath(), QFileInfo(m_path).fileName());
+    // No raise()/activateWindow(): the WM decides focus.
+    connect(dlg, &FilePicker::picked, this, [this, done](const QString &f){ done(saveTo(f)); });
+    connect(dlg, &QDialog::rejected, this, [done]{ done(false); });
+    connect(dlg, &QObject::destroyed, this, [this]{ m_fileDlg = nullptr; });
+    dlg->show();
 }
 
 bool MainWindow::saveTo(const QString &path)
