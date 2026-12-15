@@ -692,10 +692,17 @@ void MainWindow::promptMaybeSave(std::function<void(bool)> done)
     m_savePrompt = box;
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->setWindowModality(Qt::NonModal);
-    box->setIcon(QMessageBox::Warning);
+    box->setIcon(QMessageBox::NoIcon);   // no warning triangle: text only, minimalism
     box->setWindowTitle(tr("GiLamp"));
     box->setText(tr("The document has unsaved changes."));
-    box->setStandardButtons(QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    // Plain text buttons, no icons: setStandardButtons() pulls the
+    // 1998-era themed icons (floppy for Save, trash for Discard, X for
+    // Cancel) from the icon theme. Hand-made buttons stay icon-free.
+    auto *saveBtn = box->addButton(tr("Save"), QMessageBox::AcceptRole);
+    auto *discardBtn = box->addButton(tr("Discard"), QMessageBox::DestructiveRole);
+    auto *cancelBtn = box->addButton(tr("Cancel"), QMessageBox::RejectRole);
+    // Compact: shrink the dialog's margins now the icon column is gone.
+    if (auto *lay = box->layout()) lay->setContentsMargins(12, 10, 12, 10);
     // Deliberately no setDefaultButton / setFocus / activateWindow: the WM decides.
     // Exactly-once answer: buttonClicked and destroyed can both fire for
     // one box (button -> close -> delete). Without this guard `done`
@@ -718,10 +725,10 @@ void MainWindow::promptMaybeSave(std::function<void(bool)> done)
         done(ok);
         for (auto &cb : pending) cb(ok);
     };
-    connect(box, &QMessageBox::buttonClicked, this, [this, answer, box](QAbstractButton *b){
-        const auto r = box->standardButton(b);
-        if (r == QMessageBox::Discard) { answer(true); return; }
-        if (r == QMessageBox::Save) {
+    connect(box, &QMessageBox::buttonClicked, this, [this, answer, saveBtn, discardBtn, cancelBtn](QAbstractButton *b){
+        Q_UNUSED(cancelBtn);
+        if (b == discardBtn) { answer(true); return; }
+        if (b == saveBtn) {
             // Save may itself open the (non-modal) Save As dialog; only
             // answer the original question once that has finished.
             // Keep the prompt marked open until then so a second
