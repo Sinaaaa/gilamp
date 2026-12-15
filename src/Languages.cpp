@@ -246,6 +246,46 @@ static const char *kLuaLibs =
     "close flush input lines open output popen read tmpfile write "
     "clock date difftime execute exit getenv rename setlocale time tmpname "
     "config cpath loaded loadlib path preload searchers seeall";
+// QML via the "cpp" lexer: this Lexilla build has NO qml lexer
+// (no QML style constants constants in its SciLexer.h, so the dedicated lexer
+// cannot even compile). The cpp lexer is the fallback — it already
+// handles // and /* */ comments, strings, numbers and operators, and
+// its word lists give us exactly what QML needs:
+//   set 0 -> SCE_C_WORD (Keyword), set 1 -> SCE_C_WORD2 (Type),
+//   set 3 -> SCE_C_GLOBALCLASS (Constant).
+// QML declarative words and JS words are merged into set 0, QML/Qt types
+// and JS types into set 1, so `property`/`signal`/`import`/`if`/`for`
+// are Keyword, `Rectangle`/`Item`/`Text` are Type, `true`/`false`/`null`
+// are Constant. What we lose vs a real qml lexer: `onClicked:` labels
+// are plain identifiers, not a distinct style. Everything else colours.
+static const char *kQmlKw =
+    "import as property signal readonly required function var enum alias pragma "
+    "component default "
+    "async await break case catch class const continue debugger default delete do else export extends "
+    "finally for from function if implements import in instanceof interface let new of "
+    "package private protected public return static super switch this throw try typeof var void "
+    "while with yield type enum readonly abstract as declare namespace";
+static const char *kQmlConsts = "true false null undefined NaN Infinity";
+// QML/Qt Quick types — the things that appear as `Rectangle { }`, `Text { }`.
+// Keep to the common QtQuick / QtQuick.Controls / QtQuick.Layouts set;
+// unknown type names still colour as Default identifiers, never as errors.
+static const char *kQmlTypes =
+    "Item Rectangle Text Image BorderImage AnimatedImage AnimatedSprite "
+    "MouseArea Flickable ListView GridView PathView Repeater Loader Component "
+    "Column Row Grid Flow StackView SwipeView TabBar TabButton SplitView "
+    "Button CheckBox RadioButton Slider Switch TextField TextArea ComboBox "
+    "SpinBox Dial RangeSlider ProgressBar BusyIndicator ScrollBar ScrollView "
+    "Menu MenuItem MenuBar ToolBar ToolButton Dialog Popup Drawer "
+    "ApplicationWindow Window "
+    "Timer ShaderEffect ShaderEffectSource Canvas Path PathLine PathArc "
+    "PathCurve PathQuad PathCubic PathSvg "
+    "PropertyAnimation NumberAnimation ColorAnimation RotationAnimation "
+    "SequentialAnimation ParallelAnimation PauseAnimation AnchorAnimation "
+    "Behavior Transition State PropertyChanges "
+    "QtObject Connections Binding "
+    "int double real bool string color url date var list alias "
+    "QtQuick QtQuick.Controls QtQuick.Layouts QtQuick.Window QtQml "
+    "any boolean number string symbol never unknown object Array Map Set Promise";
 static const char *kGoKw = "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var";
 static const char *kGoConsts = "true false nil iota";
 static const char *kGoTypes = "bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr";
@@ -281,6 +321,7 @@ static const char *kCMakeParams =
 static const Lang kLangs[] = {
     {"C/C++",     "c h cc cpp cxx hpp hh hxx ino cu cuh", "cpp",    {kCppKw, kCppTypes, nullptr, kCppConsts}, kCpp, N(kCpp)},
     {"JavaScript","js mjs cjs ts jsx tsx java cs",        "cpp",    {kJsKw, kJsTypes, nullptr, kJsConsts}, kCpp, N(kCpp)},
+    {"QML",       "qml",                                    "cpp",    {kQmlKw, kQmlTypes, nullptr, kQmlConsts}, kCpp, N(kCpp)},
     {"Lua",       "lua",                                    "lua",    {kLuaKw, kLuaBuiltins, kLuaLibs, kLuaConsts, kLuaSelf}, kLua, N(kLua)},
     {"Go",        "go",                                     "cpp",    {kGoKw, kGoTypes, nullptr, kGoConsts}, kCpp, N(kCpp)},
     {"Swift",     "swift",                                  "cpp",    {kSwiftKw, nullptr, nullptr}, kCpp, N(kCpp)},
