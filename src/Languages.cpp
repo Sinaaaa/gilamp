@@ -9,176 +9,204 @@ namespace Languages {
 #define N(a) int(sizeof(a) / sizeof((a)[0]))
 
 // ---------------------------------------------------------------- style maps
+// Rule of thumb (follows the Tokyo Night / Catppuccin VS Code themes): colour by the KIND of
+// element, not by the lexer's own style name. Every style a lexer can emit should be listed;
+// unlisted styles fall back to the plain editor foreground.
 static const StyleMap kCpp[] = {
     {SCE_C_COMMENT, Comment}, {SCE_C_COMMENTLINE, Comment}, {SCE_C_COMMENTDOC, Comment},
-    {SCE_C_COMMENTLINEDOC, Comment}, {SCE_C_COMMENTDOCKEYWORD, Special}, {SCE_C_COMMENTDOCKEYWORDERROR, Error},
-    {SCE_C_NUMBER, Number}, {SCE_C_WORD, Keyword}, {SCE_C_WORD2, Keyword2},
-    {SCE_C_STRING, String}, {SCE_C_CHARACTER, String}, {SCE_C_VERBATIM, String}, {SCE_C_REGEX, String},
-    {SCE_C_STRINGRAW, String}, {SCE_C_STRINGEOL, Error}, {SCE_C_ESCAPESEQUENCE, Special},
-    {SCE_C_PREPROCESSOR, Preproc}, {SCE_C_OPERATOR, Operator},
+    {SCE_C_COMMENTLINEDOC, Comment}, {SCE_C_COMMENTDOCKEYWORD, Comment}, {SCE_C_COMMENTDOCKEYWORDERROR, Error},
+    {SCE_C_PREPROCESSORCOMMENT, Comment}, {SCE_C_PREPROCESSORCOMMENTDOC, Comment}, {SCE_C_TASKMARKER, Comment},
+    {SCE_C_NUMBER, Number}, {SCE_C_USERLITERAL, Number},
+    {SCE_C_WORD, Keyword}, {SCE_C_WORD2, Type}, {SCE_C_GLOBALCLASS, Constant},   // set 3 = true/false/null...
+    {SCE_C_STRING, String}, {SCE_C_CHARACTER, String}, {SCE_C_VERBATIM, String}, {SCE_C_STRINGRAW, String},
+    {SCE_C_TRIPLEVERBATIM, String}, {SCE_C_HASHQUOTEDSTRING, String}, {SCE_C_UUID, String},
+    {SCE_C_REGEX, Regex}, {SCE_C_STRINGEOL, Error}, {SCE_C_ESCAPESEQUENCE, Escape},
+    {SCE_C_PREPROCESSOR, Preproc}, {SCE_C_OPERATOR, Operator}, {SCE_C_IDENTIFIER, Default},
 };
 static const StyleMap kPython[] = {
     {SCE_P_COMMENTLINE, Comment}, {SCE_P_COMMENTBLOCK, Comment}, {SCE_P_NUMBER, Number},
     {SCE_P_STRING, String}, {SCE_P_CHARACTER, String}, {SCE_P_TRIPLE, String}, {SCE_P_TRIPLEDOUBLE, String},
-    {SCE_P_STRINGEOL, Error}, {SCE_P_WORD, Keyword}, {SCE_P_WORD2, Special}, {SCE_P_IDENTIFIER, Default},
-    {SCE_P_CLASSNAME, Special}, {SCE_P_DEFNAME, Special}, {SCE_P_DECORATOR, Preproc}, {SCE_P_OPERATOR, Operator},
+    {SCE_P_FSTRING, String}, {SCE_P_FCHARACTER, String}, {SCE_P_FTRIPLE, String}, {SCE_P_FTRIPLEDOUBLE, String},
+    {SCE_P_STRINGEOL, Error}, {SCE_P_WORD, Keyword}, {SCE_P_WORD2, Builtin}, {SCE_P_IDENTIFIER, Default},
+    {SCE_P_CLASSNAME, Type}, {SCE_P_DEFNAME, Function}, {SCE_P_DECORATOR, Function}, {SCE_P_OPERATOR, Operator},
 };
 static const StyleMap kBash[] = {
     {SCE_SH_ERROR, Error}, {SCE_SH_COMMENTLINE, Comment}, {SCE_SH_NUMBER, Number}, {SCE_SH_WORD, Keyword},
     {SCE_SH_STRING, String}, {SCE_SH_CHARACTER, String}, {SCE_SH_OPERATOR, Operator},
-    {SCE_SH_SCALAR, Special}, {SCE_SH_PARAM, Special}, {SCE_SH_BACKTICKS, Preproc},
+    {SCE_SH_SCALAR, Default}, {SCE_SH_PARAM, Default}, {SCE_SH_BACKTICKS, Preproc},
     {SCE_SH_HERE_DELIM, Preproc}, {SCE_SH_HERE_Q, String},
 };
 static const StyleMap kRust[] = {
     {SCE_RUST_COMMENTBLOCK, Comment}, {SCE_RUST_COMMENTLINE, Comment}, {SCE_RUST_COMMENTBLOCKDOC, Comment},
     {SCE_RUST_COMMENTLINEDOC, Comment}, {SCE_RUST_NUMBER, Number}, {SCE_RUST_WORD, Keyword},
-    {SCE_RUST_WORD2, Keyword2}, {SCE_RUST_WORD3, Keyword2}, {SCE_RUST_STRING, String},
-    {SCE_RUST_STRINGR, String}, {SCE_RUST_CHARACTER, String}, {SCE_RUST_BYTESTRING, String},
-    {SCE_RUST_BYTESTRINGR, String}, {SCE_RUST_BYTECHARACTER, String}, {SCE_RUST_MACRO, Preproc},
-    {SCE_RUST_LIFETIME, Special}, {SCE_RUST_OPERATOR, Operator}, {SCE_RUST_LEXERROR, Error},
+    {SCE_RUST_WORD2, Type}, {SCE_RUST_WORD3, Type}, {SCE_RUST_WORD4, Constant}, {SCE_RUST_WORD5, This},
+    {SCE_RUST_STRING, String}, {SCE_RUST_STRINGR, String}, {SCE_RUST_CHARACTER, String},
+    {SCE_RUST_BYTESTRING, String}, {SCE_RUST_BYTESTRINGR, String}, {SCE_RUST_BYTECHARACTER, String},
+    {SCE_RUST_MACRO, Function}, {SCE_RUST_LIFETIME, Keyword}, {SCE_RUST_OPERATOR, Operator},
+    {SCE_RUST_LEXERROR, Error}, {SCE_RUST_IDENTIFIER, Default},
 };
 static const StyleMap kJson[] = {
     {SCE_JSON_NUMBER, Number}, {SCE_JSON_STRING, String}, {SCE_JSON_STRINGEOL, Error},
-    {SCE_JSON_PROPERTYNAME, Keyword2}, {SCE_JSON_ESCAPESEQUENCE, Special}, {SCE_JSON_LINECOMMENT, Comment},
-    {SCE_JSON_BLOCKCOMMENT, Comment}, {SCE_JSON_OPERATOR, Operator}, {SCE_JSON_KEYWORD, Keyword},
+    {SCE_JSON_PROPERTYNAME, Property}, {SCE_JSON_ESCAPESEQUENCE, Escape}, {SCE_JSON_LINECOMMENT, Comment},
+    {SCE_JSON_BLOCKCOMMENT, Comment}, {SCE_JSON_OPERATOR, Operator}, {SCE_JSON_KEYWORD, Constant},
     {SCE_JSON_LDKEYWORD, Keyword}, {SCE_JSON_ERROR, Error},
 };
 static const StyleMap kCMake[] = {
     {SCE_CMAKE_COMMENT, Comment}, {SCE_CMAKE_STRINGDQ, String}, {SCE_CMAKE_STRINGLQ, String},
-    {SCE_CMAKE_STRINGRQ, String}, {SCE_CMAKE_COMMANDS, Keyword}, {SCE_CMAKE_PARAMETERS, Keyword2},
-    {SCE_CMAKE_VARIABLE, Special}, {SCE_CMAKE_USERDEFINED, Preproc}, {SCE_CMAKE_WHILEDEF, Keyword},
+    {SCE_CMAKE_STRINGRQ, String}, {SCE_CMAKE_COMMANDS, Function}, {SCE_CMAKE_PARAMETERS, Keyword},
+    {SCE_CMAKE_VARIABLE, Default}, {SCE_CMAKE_USERDEFINED, Function}, {SCE_CMAKE_WHILEDEF, Keyword},
     {SCE_CMAKE_FOREACHDEF, Keyword}, {SCE_CMAKE_IFDEFINEDEF, Keyword}, {SCE_CMAKE_MACRODEF, Keyword},
-    {SCE_CMAKE_STRINGVAR, Special}, {SCE_CMAKE_NUMBER, Number},
+    {SCE_CMAKE_STRINGVAR, Default}, {SCE_CMAKE_NUMBER, Number},
 };
 static const StyleMap kProps[] = {
     {SCE_PROPS_COMMENT, Comment}, {SCE_PROPS_SECTION, Heading}, {SCE_PROPS_ASSIGNMENT, Operator},
-    {SCE_PROPS_DEFVAL, Special}, {SCE_PROPS_KEY, Keyword2},
+    {SCE_PROPS_DEFVAL, Constant}, {SCE_PROPS_KEY, Property},
 };
 static const StyleMap kYaml[] = {
-    {SCE_YAML_COMMENT, Comment}, {SCE_YAML_IDENTIFIER, Keyword2}, {SCE_YAML_KEYWORD, Keyword},
-    {SCE_YAML_NUMBER, Number}, {SCE_YAML_REFERENCE, Special}, {SCE_YAML_DOCUMENT, Preproc},
+    {SCE_YAML_COMMENT, Comment}, {SCE_YAML_IDENTIFIER, Property}, {SCE_YAML_KEYWORD, Constant},
+    {SCE_YAML_NUMBER, Number}, {SCE_YAML_REFERENCE, Preproc}, {SCE_YAML_DOCUMENT, Keyword},
     {SCE_YAML_TEXT, String}, {SCE_YAML_ERROR, Error}, {SCE_YAML_OPERATOR, Operator},
 };
 static const StyleMap kMarkdown[] = {
     {SCE_MARKDOWN_HEADER1, Heading}, {SCE_MARKDOWN_HEADER2, Heading}, {SCE_MARKDOWN_HEADER3, Heading},
     {SCE_MARKDOWN_HEADER4, Heading}, {SCE_MARKDOWN_HEADER5, Heading}, {SCE_MARKDOWN_HEADER6, Heading},
-    {SCE_MARKDOWN_STRONG1, Keyword}, {SCE_MARKDOWN_STRONG2, Keyword},
-    {SCE_MARKDOWN_EM1, Special}, {SCE_MARKDOWN_EM2, Special},
+    {SCE_MARKDOWN_STRONG1, Default, FsBold}, {SCE_MARKDOWN_STRONG2, Default, FsBold},
+    {SCE_MARKDOWN_EM1, Default, FsItalic}, {SCE_MARKDOWN_EM2, Default, FsItalic},
     {SCE_MARKDOWN_CODE, String}, {SCE_MARKDOWN_CODE2, String}, {SCE_MARKDOWN_CODEBK, String},
-    {SCE_MARKDOWN_LINK, Number}, {SCE_MARKDOWN_BLOCKQUOTE, Comment},
+    {SCE_MARKDOWN_LINK, Link}, {SCE_MARKDOWN_BLOCKQUOTE, Comment},
     {SCE_MARKDOWN_ULIST_ITEM, Operator}, {SCE_MARKDOWN_OLIST_ITEM, Operator}, {SCE_MARKDOWN_HRULE, Operator},
 };
-// Lua, matched to the reference screenshot (VS Code Tokyo Night):
-//   WORD  = keywords (local, function, ...) -> purple
-//   WORD2 = builtins (print, require, pairs, string/table/...) -> cyan, NOT blue
-//   WORD3 = constants (self, _G, _VERSION) -> red, like `this` in the reference
-//   WORD4-8 unused by this lexer -> Default, never a colour
-//   IDENTIFIER -> Default (light). It was unmapped before, so identifiers
-//   fell through to whatever style the lexer last left behind -- in practice
-//   the green string colour, which is why every variable name in the
-//   screenshot is green and green dominates the whole file.
+// Lua keyword sets (see kLua* below): 0 keywords -> Keyword, 1 basic functions -> Builtin,
+// 2 library members (string/table/math/...) -> Builtin, 3 nil/true/false -> Constant,
+// 4 self/_G/_VERSION -> This. Sets 5-7 are unused.
+// IDENTIFIER is Default: it used to be unmapped, which is why every variable could end up
+// in whatever colour the previous style left behind.
 static const StyleMap kLua[] = {
     {SCE_LUA_COMMENT, Comment}, {SCE_LUA_COMMENTLINE, Comment}, {SCE_LUA_COMMENTDOC, Comment},
     {SCE_LUA_NUMBER, Number},
-    {SCE_LUA_WORD, Keyword},
-    // WORD2-WORD8 = builtins + every library (string/table/math/coroutine/
-    // debug/io/os/package): Special, i.e. GREEN italic in Catppuccin/Geany.
-    // NOT String: strings are YELLOW in Geany, builtins are GREEN, and the
-    // two must stay separable -- lumping them made "up" green in ours.
-    {SCE_LUA_WORD2, Special}, {SCE_LUA_WORD3, Special}, {SCE_LUA_WORD4, Special},
-    {SCE_LUA_WORD5, Special}, {SCE_LUA_WORD6, Special}, {SCE_LUA_WORD7, Special},
-    {SCE_LUA_WORD8, Special},
+    {SCE_LUA_WORD, Keyword}, {SCE_LUA_WORD2, Builtin}, {SCE_LUA_WORD3, Builtin},
+    {SCE_LUA_WORD4, Constant}, {SCE_LUA_WORD5, This},
+    {SCE_LUA_WORD6, Default}, {SCE_LUA_WORD7, Default}, {SCE_LUA_WORD8, Default},
     {SCE_LUA_STRING, String}, {SCE_LUA_CHARACTER, String}, {SCE_LUA_LITERALSTRING, String},
     {SCE_LUA_STRINGEOL, Error}, {SCE_LUA_PREPROCESSOR, Preproc}, {SCE_LUA_OPERATOR, Operator},
-    {SCE_LUA_LABEL, Special}, {SCE_LUA_IDENTIFIER, Default},
+    {SCE_LUA_LABEL, Constant}, {SCE_LUA_IDENTIFIER, Default},
 };
 static const StyleMap kSql[] = {
     {SCE_SQL_COMMENT, Comment}, {SCE_SQL_COMMENTLINE, Comment}, {SCE_SQL_COMMENTDOC, Comment},
-    {SCE_SQL_COMMENTLINEDOC, Comment}, {SCE_SQL_COMMENTDOCKEYWORD, Special},
+    {SCE_SQL_COMMENTLINEDOC, Comment}, {SCE_SQL_COMMENTDOCKEYWORD, Comment},
     {SCE_SQL_COMMENTDOCKEYWORDERROR, Error}, {SCE_SQL_NUMBER, Number}, {SCE_SQL_WORD, Keyword},
-    {SCE_SQL_WORD2, Keyword2}, {SCE_SQL_STRING, String}, {SCE_SQL_CHARACTER, String},
+    {SCE_SQL_WORD2, Type}, {SCE_SQL_STRING, String}, {SCE_SQL_CHARACTER, String},
     {SCE_SQL_OPERATOR, Operator}, {SCE_SQL_IDENTIFIER, Default}, {SCE_SQL_SQLPLUS, Preproc},
     {SCE_SQL_SQLPLUS_COMMENT, Comment}, {SCE_SQL_SQLPLUS_PROMPT, Preproc},
 };
+// CSS / SCSS / LESS. No keyword lists are supplied, so EVERY property is reported as
+// UNKNOWN_IDENTIFIER and every :pseudo as UNKNOWN_PSEUDOCLASS. They used to map to Error,
+// which painted all properties red; they are ordinary properties/pseudo-classes here.
+//   .tasks / &.sticky -> Class (green)     li, a -> Type (teal)     #id -> Tag (red)
+//   background-color -> Property (blue)    .8rem, none -> Constant (orange)
+//   @include / !important -> Keyword       :hover -> Attribute (purple)
 static const StyleMap kCss[] = {
-    {SCE_CSS_COMMENT, Comment}, {SCE_CSS_TAG, Keyword},
-    {SCE_CSS_CLASS, Keyword2}, {SCE_CSS_PSEUDOCLASS, Keyword2}, {SCE_CSS_UNKNOWN_PSEUDOCLASS, Error},
-    {SCE_CSS_OPERATOR, Operator}, {SCE_CSS_IDENTIFIER, Keyword2}, {SCE_CSS_UNKNOWN_IDENTIFIER, Error},
-    {SCE_CSS_VALUE, Number}, {SCE_CSS_ATTRIBUTE, Special}, {SCE_CSS_ID, Special},
-    {SCE_CSS_DOUBLESTRING, String}, {SCE_CSS_SINGLESTRING, String}, {SCE_CSS_IMPORTANT, Preproc},
-    {SCE_CSS_DIRECTIVE, Preproc}, {SCE_CSS_VARIABLE, Special},
+    {SCE_CSS_COMMENT, Comment}, {SCE_CSS_TAG, Type}, {SCE_CSS_CLASS, Class},
+    {SCE_CSS_PSEUDOCLASS, Attribute}, {SCE_CSS_UNKNOWN_PSEUDOCLASS, Attribute},
+    {SCE_CSS_PSEUDOELEMENT, Attribute}, {SCE_CSS_EXTENDED_PSEUDOCLASS, Attribute},
+    {SCE_CSS_EXTENDED_PSEUDOELEMENT, Attribute},
+    {SCE_CSS_OPERATOR, Operator},
+    {SCE_CSS_IDENTIFIER, Property}, {SCE_CSS_IDENTIFIER2, Property}, {SCE_CSS_IDENTIFIER3, Property},
+    {SCE_CSS_EXTENDED_IDENTIFIER, Property}, {SCE_CSS_UNKNOWN_IDENTIFIER, Property},
+    {SCE_CSS_VALUE, Constant}, {SCE_CSS_ATTRIBUTE, Attribute}, {SCE_CSS_ID, Tag},
+    {SCE_CSS_DOUBLESTRING, String}, {SCE_CSS_SINGLESTRING, String}, {SCE_CSS_IMPORTANT, Keyword},
+    {SCE_CSS_DIRECTIVE, Keyword}, {SCE_CSS_VARIABLE, Default},
 };
 static const StyleMap kRuby[] = {
     {SCE_RB_COMMENTLINE, Comment}, {SCE_RB_POD, Comment}, {SCE_RB_NUMBER, Number},
-    {SCE_RB_WORD, Keyword}, {SCE_RB_WORD_DEMOTED, Keyword2}, {SCE_RB_STRING, String},
-    {SCE_RB_CHARACTER, String}, {SCE_RB_CLASSNAME, Special}, {SCE_RB_DEFNAME, Special},
-    {SCE_RB_OPERATOR, Operator}, {SCE_RB_IDENTIFIER, Default}, {SCE_RB_REGEX, String},
-    {SCE_RB_GLOBAL, Special}, {SCE_RB_SYMBOL, Special}, {SCE_RB_MODULE_NAME, Special},
-    {SCE_RB_INSTANCE_VAR, Special}, {SCE_RB_CLASS_VAR, Special}, {SCE_RB_BACKTICKS, Preproc},
+    {SCE_RB_WORD, Keyword}, {SCE_RB_WORD_DEMOTED, Keyword}, {SCE_RB_STRING, String},
+    {SCE_RB_CHARACTER, String}, {SCE_RB_CLASSNAME, Type}, {SCE_RB_DEFNAME, Function},
+    {SCE_RB_OPERATOR, Operator}, {SCE_RB_IDENTIFIER, Default}, {SCE_RB_REGEX, Regex},
+    {SCE_RB_GLOBAL, Default}, {SCE_RB_SYMBOL, String}, {SCE_RB_MODULE_NAME, Type},
+    {SCE_RB_INSTANCE_VAR, Default}, {SCE_RB_CLASS_VAR, Default}, {SCE_RB_BACKTICKS, Preproc},
     {SCE_RB_DATASECTION, Preproc}, {SCE_RB_ERROR, Error},
     {SCE_RB_HERE_DELIM, Preproc}, {SCE_RB_HERE_Q, String}, {SCE_RB_HERE_QQ, String},
     {SCE_RB_HERE_QX, String}, {SCE_RB_STRING_Q, String}, {SCE_RB_STRING_QQ, String},
-    {SCE_RB_STRING_QX, String}, {SCE_RB_STRING_QR, String}, {SCE_RB_STRING_QW, String},
+    {SCE_RB_STRING_QX, String}, {SCE_RB_STRING_QR, Regex}, {SCE_RB_STRING_QW, String},
 };
 static const StyleMap kPerl[] = {
     {SCE_PL_COMMENTLINE, Comment}, {SCE_PL_POD, Comment}, {SCE_PL_NUMBER, Number},
     {SCE_PL_WORD, Keyword}, {SCE_PL_STRING, String}, {SCE_PL_CHARACTER, String},
     {SCE_PL_PUNCTUATION, Operator}, {SCE_PL_PREPROCESSOR, Preproc}, {SCE_PL_OPERATOR, Operator},
-    {SCE_PL_IDENTIFIER, Default}, {SCE_PL_SCALAR, Special}, {SCE_PL_ARRAY, Special},
-    {SCE_PL_HASH, Special}, {SCE_PL_SYMBOLTABLE, Special}, {SCE_PL_REGEX, String},
-    {SCE_PL_REGSUBST, String}, {SCE_PL_LONGQUOTE, String}, {SCE_PL_BACKTICKS, Preproc},
+    {SCE_PL_IDENTIFIER, Default}, {SCE_PL_SCALAR, Default}, {SCE_PL_ARRAY, Default},
+    {SCE_PL_HASH, Default}, {SCE_PL_SYMBOLTABLE, Default}, {SCE_PL_REGEX, Regex},
+    {SCE_PL_REGSUBST, Regex}, {SCE_PL_LONGQUOTE, String}, {SCE_PL_BACKTICKS, Preproc},
     {SCE_PL_DATASECTION, Preproc}, {SCE_PL_ERROR, Error},
     {SCE_PL_HERE_DELIM, Preproc}, {SCE_PL_HERE_Q, String}, {SCE_PL_HERE_QQ, String},
     {SCE_PL_HERE_QX, String}, {SCE_PL_STRING_Q, String}, {SCE_PL_STRING_QQ, String},
-    {SCE_PL_STRING_QX, String}, {SCE_PL_STRING_QR, String}, {SCE_PL_STRING_QW, String},
+    {SCE_PL_STRING_QX, String}, {SCE_PL_STRING_QR, Regex}, {SCE_PL_STRING_QW, String},
     {SCE_PL_POD_VERB, Comment},
 };
 static const StyleMap kPowerShell[] = {
     {SCE_POWERSHELL_COMMENT, Comment}, {SCE_POWERSHELL_COMMENTSTREAM, Comment},
     {SCE_POWERSHELL_STRING, String}, {SCE_POWERSHELL_CHARACTER, String},
-    {SCE_POWERSHELL_NUMBER, Number}, {SCE_POWERSHELL_VARIABLE, Special},
+    {SCE_POWERSHELL_NUMBER, Number}, {SCE_POWERSHELL_VARIABLE, Default},
     {SCE_POWERSHELL_OPERATOR, Operator}, {SCE_POWERSHELL_IDENTIFIER, Default},
-    {SCE_POWERSHELL_KEYWORD, Keyword}, {SCE_POWERSHELL_CMDLET, Keyword2},
-    {SCE_POWERSHELL_ALIAS, Keyword2}, {SCE_POWERSHELL_FUNCTION, Special},
+    {SCE_POWERSHELL_KEYWORD, Keyword}, {SCE_POWERSHELL_CMDLET, Function},
+    {SCE_POWERSHELL_ALIAS, Function}, {SCE_POWERSHELL_FUNCTION, Function},
     {SCE_POWERSHELL_HERE_STRING, String}, {SCE_POWERSHELL_HERE_CHARACTER, String},
 };
 static const StyleMap kBatch[] = {
-    {SCE_BAT_COMMENT, Comment}, {SCE_BAT_WORD, Keyword}, {SCE_BAT_LABEL, Special},
-    {SCE_BAT_HIDE, Comment}, {SCE_BAT_COMMAND, Keyword2}, {SCE_BAT_IDENTIFIER, Default},
+    {SCE_BAT_COMMENT, Comment}, {SCE_BAT_WORD, Keyword}, {SCE_BAT_LABEL, Function},
+    {SCE_BAT_HIDE, Comment}, {SCE_BAT_COMMAND, Builtin}, {SCE_BAT_IDENTIFIER, Default},
     {SCE_BAT_OPERATOR, Operator},
 };
 static const StyleMap kDiff[] = {
     {SCE_DIFF_COMMENT, Comment}, {SCE_DIFF_COMMAND, Keyword}, {SCE_DIFF_HEADER, Heading},
-    {SCE_DIFF_POSITION, Number}, {SCE_DIFF_DELETED, Error}, {SCE_DIFF_ADDED, String},
-    {SCE_DIFF_CHANGED, Keyword2},
+    {SCE_DIFF_POSITION, Preproc}, {SCE_DIFF_DELETED, Error}, {SCE_DIFF_ADDED, String},
+    {SCE_DIFF_CHANGED, Property},
 };
-static const StyleMap kMarkup[] = {   // hypertext + xml share the SCE_H_* styles
-    {SCE_H_TAG, Keyword}, {SCE_H_TAGUNKNOWN, Keyword}, {SCE_H_TAGEND, Keyword},
-    {SCE_H_ATTRIBUTE, Keyword2}, {SCE_H_ATTRIBUTEUNKNOWN, Keyword2},
-    {SCE_H_NUMBER, Number}, {SCE_H_DOUBLESTRING, String}, {SCE_H_SINGLESTRING, String},
-    {SCE_H_COMMENT, Comment}, {SCE_H_ENTITY, Special}, {SCE_H_CDATA, String},
-    {SCE_H_XMLSTART, Preproc}, {SCE_H_XMLEND, Preproc}, {SCE_H_DOUBLESTRING, String},
+// hypertext (html/php/vue) and xml share the SCE_H_* styles; <script> content is SCE_HJ_*,
+// PHP code is SCE_HPHP_* (both were unmapped before, so JS-in-HTML and all PHP were uncoloured).
+static const StyleMap kMarkup[] = {
+    {SCE_H_TAG, Tag}, {SCE_H_TAGUNKNOWN, Tag}, {SCE_H_TAGEND, Tag},
+    {SCE_H_ATTRIBUTE, Attribute}, {SCE_H_ATTRIBUTEUNKNOWN, Attribute},
+    {SCE_H_NUMBER, Number}, {SCE_H_DOUBLESTRING, String}, {SCE_H_SINGLESTRING, String}, {SCE_H_VALUE, String},
+    {SCE_H_COMMENT, Comment}, {SCE_H_ENTITY, Escape}, {SCE_H_CDATA, String},
+    {SCE_H_XMLSTART, Preproc}, {SCE_H_XMLEND, Preproc}, {SCE_H_QUESTION, Preproc},
+    {SCE_H_SGML_COMMAND, Preproc}, {SCE_H_SGML_1ST_PARAM, Preproc}, {SCE_H_SGML_DOUBLESTRING, String},
+    {SCE_H_SGML_COMMENT, Comment},
+    // JavaScript inside <script>
+    {SCE_HJ_COMMENT, Comment}, {SCE_HJ_COMMENTLINE, Comment}, {SCE_HJ_COMMENTDOC, Comment},
+    {SCE_HJ_NUMBER, Number}, {SCE_HJ_WORD, Default}, {SCE_HJ_KEYWORD, Keyword},
+    {SCE_HJ_DOUBLESTRING, String}, {SCE_HJ_SINGLESTRING, String}, {SCE_HJ_SYMBOLS, Operator},
+    {SCE_HJ_STRINGEOL, Error}, {SCE_HJ_REGEX, Regex},
+    // PHP
+    {SCE_HPHP_HSTRING, String}, {SCE_HPHP_SIMPLESTRING, String}, {SCE_HPHP_WORD, Keyword},
+    {SCE_HPHP_NUMBER, Number}, {SCE_HPHP_VARIABLE, Default}, {SCE_HPHP_HSTRING_VARIABLE, Default},
+    {SCE_HPHP_COMMENT, Comment}, {SCE_HPHP_COMMENTLINE, Comment}, {SCE_HPHP_OPERATOR, Operator},
 };
 
 // ------------------------------------------------------------------ keywords
 static const char *kCppKw =
     "alignas alignof and and_eq asm auto bitand bitor break case catch class compl concept const "
-    "consteval constexpr constinit const_cast continue co_await co_return co_yield decltype default "
-    "delete do dynamic_cast else enum explicit export extern false for friend goto if inline mutable "
-    "namespace new noexcept not not_eq nullptr operator or or_eq private protected public register "
-    "reinterpret_cast requires return sizeof static static_assert static_cast struct switch template "
-    "this thread_local throw true try typedef typeid typename union using virtual volatile while xor xor_eq "
-    "override final";
-static const char *kCppTypes =
     "bool char char8_t char16_t char32_t double float int long short signed unsigned void wchar_t "
+    "consteval constexpr constinit const_cast continue co_await co_return co_yield decltype default "
+    "delete do dynamic_cast else enum explicit export extern for friend goto if inline mutable "
+    "namespace new noexcept not not_eq operator or or_eq private protected public register "
+    "reinterpret_cast requires return sizeof static static_assert static_cast struct switch template "
+    "this thread_local throw try typedef typeid typename union using virtual volatile while xor xor_eq "
+    "override final";
+// std/sys types only; primitives (int, bool, void...) live in kCppKw so they colour like
+// keywords, as in Tokyo Night / Catppuccin. Set 1 -> Type.
+static const char *kCppTypes =
     "size_t ssize_t ptrdiff_t intptr_t uintptr_t int8_t int16_t int32_t int64_t uint8_t uint16_t "
-    "uint32_t uint64_t string vector map set unique_ptr shared_ptr";
+    "uint32_t uint64_t nullptr_t string string_view wstring vector map set unordered_map unordered_set "
+    "array deque list pair tuple optional variant function span unique_ptr shared_ptr weak_ptr";
+// Set 3 (SCE_C_GLOBALCLASS) is used as "language constants" -> Constant (orange).
+static const char *kCppConsts = "true false nullptr NULL";
 static const char *kJsKw =
     "async await break case catch class const continue debugger default delete do else export extends "
-    "false finally for from function if implements import in instanceof interface let new null of "
-    "package private protected public return static super switch this throw true try typeof var void "
+    "finally for from function if implements import in instanceof interface let new of "
+    "package private protected public return static super switch this throw try typeof var void "
     "while with yield type enum readonly abstract as declare namespace";
-static const char *kJsTypes = "any boolean number string symbol undefined never unknown object Array Map Set Promise";
+static const char *kJsTypes = "any boolean number string symbol never unknown object Array Map Set Promise";
+static const char *kJsConsts = "true false null undefined NaN Infinity";
 static const char *kPyKw =
     "False None True and as assert async await break class continue def del elif else except finally "
     "for from global if import in is lambda nonlocal not or pass raise return try while with yield match case";
@@ -191,37 +219,35 @@ static const char *kBashKw =
     "break continue return exit export local readonly declare unset shift source alias eval exec "
     "cd echo printf read set test trap true false";
 static const char *kRustKw =
-    "as async await break const continue crate dyn else enum extern false fn for if impl in let loop "
-    "match mod move mut pub ref return self Self static struct super trait true type unsafe use where while";
+    "as async await break const continue crate dyn else enum extern fn for if impl in let loop "
+    "match mod move mut pub ref return static struct super trait type unsafe use where while";
+static const char *kRustConsts = "true false";
+static const char *kRustSelf = "self Self";
 static const char *kRustTypes =
     "bool char f32 f64 i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize str String Vec Option Result Box";
 static const char *kLuaKw =
-    "and break do else elseif end false for function goto if in local nil not or repeat return then true until while _G _VERSION self";
-// Lexilla's Lua lexer has 8 keyword sets: 0 keywords, 1 basic functions,
-// 2 string, 3 table, 4 math, 5 coroutine, 6 debug, 7 io/os/package.
-// Passing only 3 sets (as before) left sets 2..7 empty, so `table`, `math`,
-// `string` and their members fell through to plain light text in Geany's
-// Catppuccin they are all the same green as strings/builtins.
-// Library names themselves live in set 1 so `table.` / `math.` colour too.
+    "and break do else elseif end for function goto if in local not or repeat return then until while";
+static const char *kLuaConsts = "nil true false";
+static const char *kLuaSelf = "self _G _VERSION";
+// Set 1: basic functions + library names (so `table.` / `math.` colour too).
 static const char *kLuaBuiltins =
     "assert collectgarbage dofile error getmetatable ipairs load loadfile next pairs pcall print "
     "rawequal rawget rawset require select setmetatable tonumber tostring type xpcall "
     "coroutine debug io math os package string table utf8";
-static const char *kLuaStringLib =
-    "byte char dump find format gmatch gsub len lower match rep reverse sub upper";
-static const char *kLuaTableLib = "concat insert maxn pack remove sort unpack";
-static const char *kLuaMathLib =
+// Set 2: members of string/table/math/coroutine/debug/io/os/package, merged into one list
+// (one colour anyway) so sets 3 and 4 are free for constants and self.
+static const char *kLuaLibs =
+    "byte char dump find format gmatch gsub len lower match rep reverse sub upper "
+    "concat insert maxn pack remove sort unpack "
     "abs acos asin atan atan2 ceil cos cosh deg exp floor fmod frexp huge ldexp log log10 "
-    "max min modf pi pow rad random randomseed sin sinh sqrt tan tanh";
-static const char *kLuaCoroutineLib = "create resume running status wrap yield";
-static const char *kLuaDebugLib =
-    "debug gethook getinfo getlocal getmetatable getregistry getupvalue "
-    "sethook setlocal setmetatable setupvalue traceback";
-static const char *kLuaIoOsLib =
+    "max min modf pi pow rad random randomseed sin sinh sqrt tan tanh "
+    "create resume running status wrap yield "
+    "debug gethook getinfo getlocal getregistry getupvalue sethook setlocal setupvalue traceback "
     "close flush input lines open output popen read tmpfile write "
-    "clock date difftime execute exit getenv remove rename setlocale time tmpname "
+    "clock date difftime execute exit getenv rename setlocale time tmpname "
     "config cpath loaded loadlib path preload searchers seeall";
 static const char *kGoKw = "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var";
+static const char *kGoConsts = "true false nil iota";
 static const char *kGoTypes = "bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr";
 static const char *kSwiftKw = "associatedtype class deinit enum extension fileprivate func import init inout internal let open operator private precedencegroup protocol public rethrows static struct subscript typealias var break case catch continue default defer do else fallthrough for guard if in repeat return throw switch where while as false is nil self Self super throws true try";
 static const char *kKotlinKw = "as break class continue do else false for fun if in interface is null object package return super this throw true try typealias typeof val var when while by catch constructor delegate dynamic final get import init out private protected public set where data sealed crossinline noinline reified";
@@ -234,6 +260,9 @@ static const char *kRubyBuiltins = "puts print p require require_relative attr_a
 static const char *kPerlKw = "sub my our local use package print say if else elsif unless while until for foreach given when default continue last next redo return goto die warn open close chomp chop split join push pop shift unshift keys values each exists delete defined undef bless tied tie scalar wantarray";
 static const char *kPowerShellKw = "begin break catch class continue data do dynamicparam else elseif end enum exit filter finally for foreach from function hidden if in inlinescript invoke local param parallel process return sequence static switch throw trap try until using while workflow";
 static const char *kBatchKw = "echo rem set if for goto call exit pause shift cd dir cls copy del move ren type";
+static const char *kSqlTypes =
+    "int integer bigint smallint tinyint varchar char text date datetime timestamp boolean bool "
+    "decimal numeric float double real blob json uuid serial";
 static const char *kJsonKw = "true false null";
 static const char *kYamlKw = "true false yes no on off null";
 static const char *kCMakeCmds =
@@ -250,20 +279,22 @@ static const char *kCMakeParams =
 
 // ------------------------------------------------------------------- table
 static const Lang kLangs[] = {
-    {"C/C++",     "c h cc cpp cxx hpp hh hxx ino cu cuh", "cpp",    {kCppKw, kCppTypes, nullptr}, kCpp, N(kCpp)},
-    {"JavaScript","js mjs cjs ts jsx tsx java cs",        "cpp",    {kJsKw, kJsTypes, nullptr},   kCpp, N(kCpp)},
-    {"Lua",       "lua",                                    "lua",    {kLuaKw, kLuaBuiltins, kLuaStringLib, kLuaTableLib, kLuaMathLib, kLuaCoroutineLib, kLuaDebugLib, kLuaIoOsLib}, kLua, N(kLua)},
-    {"Go",        "go",                                     "cpp",    {kGoKw, kGoTypes, nullptr},   kCpp, N(kCpp)},
+    {"C/C++",     "c h cc cpp cxx hpp hh hxx ino cu cuh", "cpp",    {kCppKw, kCppTypes, nullptr, kCppConsts}, kCpp, N(kCpp)},
+    {"JavaScript","js mjs cjs ts jsx tsx java cs",        "cpp",    {kJsKw, kJsTypes, nullptr, kJsConsts}, kCpp, N(kCpp)},
+    {"Lua",       "lua",                                    "lua",    {kLuaKw, kLuaBuiltins, kLuaLibs, kLuaConsts, kLuaSelf}, kLua, N(kLua)},
+    {"Go",        "go",                                     "cpp",    {kGoKw, kGoTypes, nullptr, kGoConsts}, kCpp, N(kCpp)},
     {"Swift",     "swift",                                  "cpp",    {kSwiftKw, nullptr, nullptr}, kCpp, N(kCpp)},
     {"Kotlin",    "kt kts",                                 "cpp",    {kKotlinKw, nullptr, nullptr},kCpp, N(kCpp)},
     {"Dart",      "dart",                                   "cpp",    {kDartKw, nullptr, nullptr},  kCpp, N(kCpp)},
     {"Scala",     "scala sc",                               "cpp",    {kScalaKw, nullptr, nullptr}, kCpp, N(kCpp)},
     {"Objective-C","m mm",                                  "cpp",    {kCppKw, kCppTypes, nullptr}, kCpp, N(kCpp)},
     {"Groovy",    "groovy gradle",                          "cpp",    {kJsKw, nullptr, nullptr},    kCpp, N(kCpp)},
-    {"PHP",       "php phtml php3 php4 php5 phps",         "hypertext", {kPhpKw, nullptr, nullptr}, kMarkup, N(kMarkup)},
-    {"Vue",       "vue",                                    "hypertext", {kJsKw, nullptr, nullptr}, kMarkup, N(kMarkup)},
-    {"SQL",       "sql mysql pgsql psql sqlite",            "sql",    {kSqlKw, nullptr, nullptr},  kSql, N(kSql)},
-    {"CSS",       "css scss less",                          "css",    {nullptr, nullptr, nullptr}, kCss, N(kCss)},
+    {"PHP",       "php phtml php3 php4 php5 phps",         "hypertext", {nullptr, kJsKw, nullptr, nullptr, kPhpKw}, kMarkup, N(kMarkup)},
+    {"Vue",       "vue",                                    "hypertext", {nullptr, kJsKw}, kMarkup, N(kMarkup)},
+    {"SQL",       "sql mysql pgsql psql sqlite",            "sql",    {kSqlKw, kSqlTypes, nullptr}, kSql, N(kSql)},
+    {"CSS",       "css",                                    "css",    {nullptr, nullptr, nullptr}, kCss, N(kCss)},
+    {"SCSS",      "scss",                                   "css",    {nullptr, nullptr, nullptr}, kCss, N(kCss), "lexer.css.scss.language=1"},
+    {"LESS",      "less",                                   "css",    {nullptr, nullptr, nullptr}, kCss, N(kCss), "lexer.css.less.language=1"},
     {"Ruby",      "rb rake gemfile",                        "ruby",   {kRubyKw, kRubyBuiltins, nullptr}, kRuby, N(kRuby)},
     {"Perl",      "pl pm t",                                "perl",   {kPerlKw, nullptr, nullptr},  kPerl, N(kPerl)},
     {"PowerShell","ps1 psm1 psd1",                          "powershell", {kPowerShellKw, nullptr, nullptr}, kPowerShell, N(kPowerShell)},
@@ -271,13 +302,13 @@ static const Lang kLangs[] = {
     {"Diff",      "diff patch",                             "diff",   {nullptr, nullptr, nullptr},  kDiff, N(kDiff)},
     {"Python",    "py pyw",                               "python", {kPyKw, kPyBuiltins, nullptr},kPython, N(kPython)},
     {"Shell",     "sh bash zsh profile bashrc zshrc",     "bash",   {kBashKw, nullptr, nullptr},  kBash, N(kBash)},
-    {"Rust",      "rs",                                   "rust",   {kRustKw, kRustTypes, nullptr},kRust, N(kRust)},
+    {"Rust",      "rs",                                   "rust",   {kRustKw, kRustTypes, nullptr, kRustConsts, kRustSelf}, kRust, N(kRust)},
     {"JSON",      "json jsonc",                           "json",   {kJsonKw, nullptr, nullptr},  kJson, N(kJson)},
     {"CMake",     "cmake cmakelists.txt",                 "cmake",  {kCMakeCmds, kCMakeParams, nullptr}, kCMake, N(kCMake)},
     {"Config",    "conf ini cfg properties desktop service", "props", {nullptr, nullptr, nullptr}, kProps, N(kProps)},
     {"YAML",      "yml yaml",                             "yaml",   {kYamlKw, nullptr, nullptr},  kYaml, N(kYaml)},
     {"Markdown",  "md markdown",                          "markdown", {nullptr, nullptr, nullptr},kMarkdown, N(kMarkdown)},
-    {"HTML",      "html htm xhtml",                       "hypertext", {nullptr, nullptr, nullptr}, kMarkup, N(kMarkup)},
+    {"HTML",      "html htm xhtml",                       "hypertext", {nullptr, kJsKw}, kMarkup, N(kMarkup)},
     {"XML",       "xml svg ui qrc xsl xslt",              "xml",    {nullptr, nullptr, nullptr},  kMarkup, N(kMarkup)},
 };
 
@@ -298,12 +329,14 @@ const Lang *forFile(const QString &fileName)
     return nullptr;
 }
 
-unsigned color(Cat c, bool dark)
+const char *catKey(Cat c)
 {
-    //                                Default   Comment   Keyword   Keyword2  String    Number    Preproc   Operator  Special   Error     Heading
-    static const unsigned light[] = {0x24292E, 0x6A737D, 0xD73A49, 0x005CC5, 0x22863A, 0x005CC5, 0xE36209, 0x24292E, 0x6F42C1, 0xCB2431, 0x005CC5};
-    static const unsigned darkc[] = {0xC9D1D9, 0x8B949E, 0xFF7B72, 0x79C0FF, 0xA5D6FF, 0x79C0FF, 0xFFA657, 0xC9D1D9, 0xD2A8FF, 0xF85149, 0x79C0FF};
-    return (dark ? darkc : light)[c];
+    static const char *keys[CatCount] = {
+        "default", "comment", "keyword", "function", "type", "class", "string", "number", "constant",
+        "property", "tag", "attribute", "preproc", "operator", "builtin", "this", "escape", "regex",
+        "link", "error", "heading"
+    };
+    return keys[c];
 }
 
 } // namespace Languages

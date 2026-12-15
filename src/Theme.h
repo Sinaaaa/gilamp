@@ -13,9 +13,12 @@
 //            dark, shadow, link
 //   [Editor] background, foreground, caret, selection, selectionText,
 //            lineNumber, lineNumberBackground, fold, foldBackground
-//   [Syntax] default, comment, keyword, keyword2, string, number,
-//            preproc, operator, special, error, heading
-// Any key left out falls back to the matching built-in Tokyo Night value.
+//   [Syntax] one colour per kind of syntax element (see Languages::Cat):
+//            default, comment, keyword, function, type, class, string, number,
+//            constant, property, tag, attribute, preproc, operator, builtin,
+//            this, escape, regex, link, error, heading
+//   [Style]  same keys as [Syntax]; value is none, bold, italic or "bold italic"
+// Any key left out falls back to the built-in theme of the same name.
 struct Theme {
     QString name;
     // UI (Qt palette)
@@ -26,14 +29,13 @@ struct Theme {
     QColor lineNumber, lineNumberBackground, fold, foldBackground;
     // Syntax, indexed by Languages::Cat
     QColor syntax[Languages::CatCount];
-    // Geany-style: keywords and builtins italic instead of bold.
-    // True for Catppuccin (matches Geany), false for Tokyo Night (VS Code style).
-    bool italicKeywords = false;
+    // Font style per category: Languages::FsBold | Languages::FsItalic
+    int fontStyle[Languages::CatCount] = {};
 
     static QString dir();                 // <config>/Gilamp/themes/
-    static QStringList builtinNames();    // Tokyo Night, Tokyo Night Storm, Tokyo Night Light
+    static QStringList builtinNames();    // Tokyo Night (Storm/Night/Light), Catppuccin (4)
     static QStringList names();           // files on disk, or builtins if folder missing
-    // Create themes/ + the 3 sample files, but ONLY if the folder does not
+    // Create themes/ + the sample files, but ONLY if the folder does not
     // exist yet. Called when the theme dropdown is first opened, never at
     // startup, so a user who never touches themes gets no folder at all.
     static bool ensureSamples();

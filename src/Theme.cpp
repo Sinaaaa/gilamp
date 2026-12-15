@@ -7,10 +7,14 @@
 
 static QColor C(const char *h) { return QColor(QString::fromLatin1(h)); }
 
-// ---- shared Tokyo Night syntax/UI, from the supplied tables ----
-// Night and Storm share every colour except Editor Background:
-//   Night = #1a1b26, Storm = #24283b. Light has its own table.
-static Theme baseDark(const QString &name, const QColor &editorBg)
+// ---- Tokyo Night, colour-for-colour from the official VS Code theme ----
+// (enkia/tokyo-night-vscode-theme, Storm json + website screenshot). Night and Storm share
+// every colour except Editor Background (Night = #1a1b26, Storm = #24283b) and the comment
+// colour. Scope -> category: keyword/storage = purple, entity.name.function = blue,
+// support.class/type = teal, string = green, constant.numeric/constant.language/css values =
+// orange, keyword.operator + punctuation = light cyan, entity.name.tag = red, html attribute =
+// purple, variable.language (this/self) = red, css class = green, css property = blue.
+static Theme baseDark(const QString &name, const QColor &editorBg, const QColor &comment)
 {
     Theme t; t.name = name;
     t.editorBackground = editorBg; t.editorForeground = C("#a9b1d6");
@@ -23,17 +27,30 @@ static Theme baseDark(const QString &name, const QColor &editorBg)
     t.highlight = C("#7aa2f7"); t.highlightedText = C("#1a1b26");
     t.mid = C("#565f89"); t.midlight = C("#9aa5ce"); t.dark = C("#1a1b26");
     t.shadow = C("#000000"); t.link = C("#7dcfff");
-    t.syntax[Languages::Default]  = C("#c0caf5"); // variables, class names
-    t.syntax[Languages::Comment]  = C("#565f89");
-    t.syntax[Languages::Keyword]  = C("#bb9af7"); // control keywords, storage types
-    t.syntax[Languages::Keyword2] = C("#7aa2f7"); // function names, types, CSS properties
-    t.syntax[Languages::String]   = C("#9ece6a"); // strings, CSS class names
-    t.syntax[Languages::Number]   = C("#ff9e64"); // numbers, booleans
-    t.syntax[Languages::Preproc]  = C("#7dcfff"); // import/export, markdown headings
-    t.syntax[Languages::Operator] = C("#c0caf5"); // operators/punctuation stay light, like VS Code
-    t.syntax[Languages::Special]  = C("#2ac3de"); // language support functions
-    t.syntax[Languages::Error]    = C("#f7768e"); // this, HTML elements, regex groups
-    t.syntax[Languages::Heading]  = C("#7dcfff");
+    using namespace Languages;
+    t.syntax[Default]   = C("#c0caf5"); // variables
+    t.syntax[Comment]   = comment;
+    t.syntax[Keyword]   = C("#bb9af7"); // keyword, storage.type
+    t.syntax[Function]  = C("#7aa2f7"); // entity.name.function
+    t.syntax[Type]      = C("#2ac3de"); // support.class / support.type, css tags
+    t.syntax[Class]     = C("#9ece6a"); // css class selectors
+    t.syntax[String]    = C("#9ece6a");
+    t.syntax[Number]    = C("#ff9e64"); // constant.numeric
+    t.syntax[Constant]  = C("#ff9e64"); // constant.language, css values
+    t.syntax[Property]  = C("#7aa2f7"); // css property names, json keys
+    t.syntax[Tag]       = C("#f7768e"); // entity.name.tag
+    t.syntax[Attribute] = C("#bb9af7"); // html attributes, css pseudo-classes
+    t.syntax[Preproc]   = C("#73daca"); // meta.preprocessor
+    t.syntax[Operator]  = C("#89ddff"); // keyword.operator, punctuation
+    t.syntax[Builtin]   = C("#2ac3de"); // support.function
+    t.syntax[This]      = C("#f7768e"); // variable.language
+    t.syntax[Escape]    = C("#89ddff"); // constant.character.escape
+    t.syntax[Regex]     = C("#b4f9f8"); // string.regexp
+    t.syntax[Link]      = C("#73daca"); // markdown links
+    t.syntax[Error]     = C("#ff5370"); // invalid
+    t.syntax[Heading]   = C("#89ddff"); // markdown h1
+    t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Heading] = FsBold;
     return t;
 }
 static Theme baseLight()
@@ -49,29 +66,42 @@ static Theme baseLight()
     t.highlight = C("#2959aa"); t.highlightedText = C("#ffffff");
     t.mid = C("#6c6e75"); t.midlight = C("#40434f"); t.dark = C("#343b58");
     t.shadow = C("#000000"); t.link = C("#0f4b6e");
-    t.syntax[Languages::Default]  = C("#343b58");
-    t.syntax[Languages::Comment]  = C("#6c6e75");
-    t.syntax[Languages::Keyword]  = C("#5a3e8e");
-    t.syntax[Languages::Keyword2] = C("#2959aa");
-    t.syntax[Languages::String]   = C("#385f0d");
-    t.syntax[Languages::Number]   = C("#965027");
-    t.syntax[Languages::Preproc]  = C("#0f4b6e");
-    t.syntax[Languages::Operator] = C("#343b58");
-    t.syntax[Languages::Special]  = C("#006c86");
-    t.syntax[Languages::Error]    = C("#8c4351");
-    t.syntax[Languages::Heading]  = C("#2959aa");
+    using namespace Languages;
+    t.syntax[Default]   = C("#343b58");
+    t.syntax[Comment]   = C("#888b94");
+    t.syntax[Keyword]   = C("#65359d");
+    t.syntax[Function]  = C("#2959aa");
+    t.syntax[Type]      = C("#006c86");
+    t.syntax[Class]     = C("#385f0d");
+    t.syntax[String]    = C("#385f0d");
+    t.syntax[Number]    = C("#965027");
+    t.syntax[Constant]  = C("#965027");
+    t.syntax[Property]  = C("#2959aa");
+    t.syntax[Tag]       = C("#8c4351");
+    t.syntax[Attribute] = C("#65359d");
+    t.syntax[Preproc]   = C("#33635c");
+    t.syntax[Operator]  = C("#006c86");
+    t.syntax[Builtin]   = C("#006c86");
+    t.syntax[This]      = C("#8c4351");
+    t.syntax[Escape]    = C("#363c4d");
+    t.syntax[Regex]     = C("#3e6968");
+    t.syntax[Link]      = C("#33635c");
+    t.syntax[Error]     = C("#942f2f");
+    t.syntax[Heading]   = C("#363c4d");
+    t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Heading] = FsBold;
     return t;
 }
 
 // ---- Catppuccin, official palette (catppuccin/catppuccin) ----
-// Latte | Frappe | Macchiato | Mocha, in that column order in the source table.
-// Syntax mapping follows the same convention as the Tokyo Night themes above
-// and the Catppuccin editor ports: keywords mauve, functions/types blue,
-// strings green, numbers peach, imports sky, builtins teal, self/this red,
-// comments the muted overlay, operators/punctuation light text.
+// Latte | Frappe | Macchiato | Mocha. Syntax mapping follows the OFFICIAL VS Code port
+// (catppuccin/vscode, src/theme/tokens), not Geany's: keywords/storage/primitive types mauve,
+// functions blue (italic), types and classes yellow (italic), strings green, numbers and
+// constants peach, operators teal, built-ins and this/self red, escapes and regex pink,
+// preprocessor yellow, css properties blue, html tags blue, attributes yellow, comments overlay2.
 struct Cat { const char *base, *mantle, *crust, *surface0, *surface2,
              *overlay0, *overlay2, *text, *subtext1, *subtext0,
-             *mauve, *blue, *green, *yellow, *peach, *sky, *teal, *red, *lavender, *sapphire; };
+             *mauve, *blue, *green, *yellow, *peach, *sky, *teal, *red, *lavender, *sapphire, *pink; };
 static Theme baseCatppuccin(const QString &name, const Cat &p, bool light)
 {
     Theme t; t.name = name;
@@ -85,48 +115,58 @@ static Theme baseCatppuccin(const QString &name, const Cat &p, bool light)
     t.highlight = C(p.mauve); t.highlightedText = light ? C(p.base) : C(p.crust);
     t.mid = C(p.overlay0); t.midlight = C(p.overlay2); t.dark = C(p.crust);
     t.shadow = C("#000000"); t.link = C(p.sapphire);
-    t.syntax[Languages::Default]  = C(p.text);
-    t.syntax[Languages::Comment]  = C(p.overlay0);
-    // Geany's Catppuccin: keywords are RED, not mauve. (Tokyo Night keeps
-    // its own purple via baseDark; this is Catppuccin only.)
-    t.syntax[Languages::Keyword]  = C(p.red);
-    t.syntax[Languages::Keyword2] = C(p.blue);
-    // Geany's Catppuccin: strings are YELLOW, builtins are GREEN -- two
-    // different colours, not one. That's why String and Special split here.
-    t.syntax[Languages::String]   = C(p.yellow);
-    t.italicKeywords = true;
-    t.syntax[Languages::Number]   = C(p.peach);
-    t.syntax[Languages::Preproc]  = C(p.sky);
-    t.syntax[Languages::Operator] = C(p.text); // operators/punctuation stay light
-    t.syntax[Languages::Special]  = C(p.green); // builtins / libraries
-    t.syntax[Languages::Error]    = C(p.red);
-    t.syntax[Languages::Heading]  = C(p.mauve);
-    (void)p.subtext0;
+    using namespace Languages;
+    t.syntax[Default]   = C(p.text);
+    t.syntax[Comment]   = C(p.overlay2);
+    t.syntax[Keyword]   = C(p.mauve);
+    t.syntax[Function]  = C(p.blue);
+    t.syntax[Type]      = C(p.yellow);
+    t.syntax[Class]     = C(p.yellow);
+    t.syntax[String]    = C(p.green);
+    t.syntax[Number]    = C(p.peach);
+    t.syntax[Constant]  = C(p.peach);
+    t.syntax[Property]  = C(p.blue);
+    t.syntax[Tag]       = C(p.blue);
+    t.syntax[Attribute] = C(p.yellow);
+    t.syntax[Preproc]   = C(p.yellow);
+    t.syntax[Operator]  = C(p.teal);
+    t.syntax[Builtin]   = C(p.red);
+    t.syntax[This]      = C(p.red);
+    t.syntax[Escape]    = C(p.pink);
+    t.syntax[Regex]     = C(p.pink);
+    t.syntax[Link]      = C(p.lavender);
+    t.syntax[Error]     = C(p.red);
+    t.syntax[Heading]   = C(p.red);
+    t.fontStyle[Comment]  = FsItalic;
+    t.fontStyle[Function] = FsItalic;
+    t.fontStyle[Type]     = FsItalic;
+    t.fontStyle[Heading]  = FsBold;
+    (void)p.subtext0; (void)p.sky;
     return t;
 }
 Theme Theme::builtin(const QString &name)
 {
-    if (name == QLatin1String("Tokyo Night")) return baseDark(name, C("#1a1b26"));
+    if (name == QLatin1String("Tokyo Night")) return baseDark(name, C("#1a1b26"), C("#565f89"));
     if (name == QLatin1String("Tokyo Night Light")) return baseLight();
     // Catppuccin: base mantle crust surface0 surface2 overlay0 overlay2
-    // text subtext1 subtext0 mauve blue green peach sky teal red lavender sapphire
+    // text subtext1 subtext0 mauve blue green yellow peach sky teal red lavender sapphire pink
     if (name == QLatin1String("Catppuccin Frappe")) return baseCatppuccin(name,
         {"#303446","#292c3c","#232634","#414559","#626880","#737994","#949cbb",
          "#c6d0f5","#b5bfe2","#a5adce","#ca9ee6","#8caaee","#a6d189","#e5c890","#ef9f76",
-         "#99d1db","#81c8be","#e78284","#babbf1","#85c1dc"}, false);
+         "#99d1db","#81c8be","#e78284","#babbf1","#85c1dc","#f4b8e4"}, false);
     if (name == QLatin1String("Catppuccin Macchiato")) return baseCatppuccin(name,
         {"#24273a","#1e2030","#181926","#363a4f","#5b6078","#6e738d","#939ab7",
          "#cad3f5","#b8c0e0","#a5adcb","#c6a0f6","#8aadf4","#a6da95","#eed49f","#f5a97f",
-         "#91d7e3","#8bd5ca","#ed8796","#b7bdf8","#7dc4e4"}, false);
+         "#91d7e3","#8bd5ca","#ed8796","#b7bdf8","#7dc4e4","#f5bde6"}, false);
     if (name == QLatin1String("Catppuccin Mocha")) return baseCatppuccin(name,
         {"#1e1e2e","#181825","#11111b","#313244","#585b70","#6c7086","#9399b2",
          "#cdd6f4","#bac2de","#a6adc8","#cba6f7","#89b4fa","#a6e3a1","#f9e2af","#fab387",
-         "#89dceb","#94e2d5","#f38ba8","#b4befe","#74c7ec"}, false);
+         "#89dceb","#94e2d5","#f38ba8","#b4befe","#74c7ec","#f5c2e7"}, false);
     if (name == QLatin1String("Catppuccin Latte")) return baseCatppuccin(name,
         {"#eff1f5","#e6e9ef","#dce0e8","#ccd0da","#acb0be","#9ca0b0","#7c7f93",
          "#4c4f69","#5c5f77","#6c6f85","#8839ef","#1e66f5","#40a02b","#df8e1d","#fe640b",
-         "#04a5e5","#179299","#d20f39","#7287fd","#209fb5"}, true);
-    return baseDark(QStringLiteral("Tokyo Night Storm"), C("#24283b")); // default
+         "#04a5e5","#179299","#d20f39","#7287fd","#209fb5","#ea76cb"}, true);
+    return baseDark(QStringLiteral("Tokyo Night Storm"), C("#24283b"), C("#5f6996")); // default; comment from the Storm json
 }
 QStringList Theme::builtinNames()
 {
@@ -156,9 +196,10 @@ static void writeSample(const QDir &d, const QString &file, const Theme &t)
     if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) return;
     const auto hex = [](const QColor &c){ return c.name(QColor::HexRgb).toLatin1(); };
     QByteArray out;
-    out += "; Copy this file, rename it, edit the hex values, restart the\n";
+    out += "; Copy this file, rename it, edit the hex values, reopen the\n";
     out += "; theme dropdown to pick it up. Missing keys fall back to the built-in\n";
-    out += "; Tokyo Night values, so a theme file only needs the keys it changes.\n";
+    out += "; theme of the same name, so a theme file only needs the keys it changes.\n";
+    out += "; [Syntax] = one colour per kind of syntax element; [Style] = none, bold, italic or bold italic.\n";
     out += "[Theme]\nname=" + t.name.toUtf8() + "\n\n[UI]\n";
     out += "window=" + hex(t.window) + "\nwindowText=" + hex(t.windowText) + "\nbase=" + hex(t.base)
         + "\nalternateBase=" + hex(t.alternateBase) + "\ntext=" + hex(t.text)
@@ -171,8 +212,15 @@ static void writeSample(const QDir &d, const QString &file, const Theme &t)
         + "\nselectionText=" + hex(t.selectionText) + "\nlineNumber=" + hex(t.lineNumber)
         + "\nlineNumberBackground=" + hex(t.lineNumberBackground) + "\nfold=" + hex(t.fold)
         + "\nfoldBackground=" + hex(t.foldBackground) + "\n\n[Syntax]\n";
-    static const char *keys[] = {"default","comment","keyword","keyword2","string","number","preproc","operator","special","error","heading"};
-    for (int i = 0; i < Languages::CatCount; ++i) out += QByteArray(keys[i]) + "=" + hex(t.syntax[i]) + "\n";
+    for (int i = 0; i < Languages::CatCount; ++i)
+        out += QByteArray(Languages::catKey(Languages::Cat(i))) + "=" + hex(t.syntax[i]) + "\n";
+    out += "\n[Style]\n";
+    for (int i = 0; i < Languages::CatCount; ++i) {
+        const int fs = t.fontStyle[i];
+        out += QByteArray(Languages::catKey(Languages::Cat(i))) + "="
+            + ((fs & Languages::FsBold) && (fs & Languages::FsItalic) ? "bold italic"
+               : (fs & Languages::FsBold) ? "bold" : (fs & Languages::FsItalic) ? "italic" : "none") + "\n";
+    }
     f.write(out);
 }
 bool Theme::ensureSamples()
@@ -216,9 +264,14 @@ Theme Theme::load(const QString &name)
         t.lineNumber = col("Editor","lineNumber",t.lineNumber);
         t.lineNumberBackground = col("Editor","lineNumberBackground",t.lineNumberBackground);
         t.fold = col("Editor","fold",t.fold); t.foldBackground = col("Editor","foldBackground",t.foldBackground);
-        static const char *keys[] = {"default","comment","keyword","keyword2","string","number","preproc","operator","special","error","heading"};
-        for (int i = 0; i < Languages::CatCount; ++i)
-            t.syntax[i] = col("Syntax", keys[i], t.syntax[i]);
+        for (int i = 0; i < Languages::CatCount; ++i) {
+            const char *key = Languages::catKey(Languages::Cat(i));
+            t.syntax[i] = col("Syntax", key, t.syntax[i]);
+            const QString sv = s.value(QStringLiteral("Style/") + QString::fromLatin1(key)).toString().toLower();
+            if (!sv.isEmpty())
+                t.fontStyle[i] = (sv.contains(QLatin1String("bold")) ? Languages::FsBold : 0)
+                               | (sv.contains(QLatin1String("italic")) ? Languages::FsItalic : 0);
+        }
         return t;
     }
     return t;

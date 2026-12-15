@@ -329,15 +329,11 @@ void MainWindow::applyStyles()
         for (int i = 0; i < m_lang->nStyles; ++i) {
             const auto &sm = m_lang->styles[i];
             sci(SCI_STYLESETFORE, sm.style, bgr(m_theme.syntax[sm.cat]));
-            if (sm.cat == Languages::Comment) sci(SCI_STYLESETITALIC, sm.style, 1);
-            // Tokyo Night: keywords bold, upright. Catppuccin/Geany: keywords
-            // and builtins (Special) italic, not bold.
-            if (sm.cat == Languages::Keyword) {
-                sci(SCI_STYLESETBOLD, sm.style, m_theme.italicKeywords ? 0 : 1);
-                sci(SCI_STYLESETITALIC, sm.style, m_theme.italicKeywords ? 1 : 0);
-            }
-            if (sm.cat == Languages::Heading) sci(SCI_STYLESETBOLD, sm.style, 1);
-            if (sm.cat == Languages::Special) sci(SCI_STYLESETITALIC, sm.style, m_theme.italicKeywords ? 1 : 0);
+            // bold/italic come from the theme's [Style] section per category,
+            // unless the style map pins its own (markdown **bold** / *italic*)
+            const int fs = sm.fs >= 0 ? sm.fs : m_theme.fontStyle[sm.cat];
+            sci(SCI_STYLESETBOLD, sm.style, (fs & Languages::FsBold) ? 1 : 0);
+            sci(SCI_STYLESETITALIC, sm.style, (fs & Languages::FsItalic) ? 1 : 0);
         }
     }
     updateLineMargin(true);   // font metrics changed
@@ -355,6 +351,15 @@ void MainWindow::applyLexer()
         for (int i = 0; i < 9; ++i)
             if (m_lang->keywords[i])
                 sci(SCI_SETKEYWORDS, i, reinterpret_cast<intptr_t>(m_lang->keywords[i]));
+    if (m_lang && m_lang->props) {                     // per-language lexer properties, e.g. SCSS/LESS mode
+        const QList<QByteArray> pairs = QByteArray(m_lang->props).split(';');
+        for (const QByteArray &p : pairs) {
+            const int eq = p.indexOf('=');
+            if (eq <= 0) continue;
+            const QByteArray k = p.left(eq), v = p.mid(eq + 1);
+            sci(SCI_SETPROPERTY, reinterpret_cast<uintptr_t>(k.constData()), reinterpret_cast<intptr_t>(v.constData()));
+        }
+    }
 
     // Enable code folding in the lexer (braces for C-like, indentation for Python, tags for markup)
     static const char *const kProps[][2] = {{"fold", "1"}, {"fold.compact", "0"}, {"fold.comment", "1"}, {"fold.html", "1"}};
