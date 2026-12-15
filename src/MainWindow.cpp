@@ -809,7 +809,7 @@ void MainWindow::doOpenFile()
     // No raise()/activateWindow()/setFocus(): the WM decides focus.
     connect(dlg, &QFileDialog::fileSelected, this, [this](const QString &f){ openPath(f); });
     connect(dlg, &QFileDialog::destroyed, this, [this]{ m_fileDlg = nullptr; });
-    dlg->open();   // not exec(): non-modal, no focus grab
+    dlg->show();   // NOT open(): QDialog::open() is modal by definition and overrides NonModal
 }
 
 // Non-modal error popup: QMessageBox::critical() is a blocking exec() call,
@@ -881,7 +881,7 @@ void MainWindow::saveAsWithCallback(std::function<void(bool)> done)
     connect(dlg, &QFileDialog::fileSelected, this, [this, done](const QString &f){ done(saveTo(f)); });
     connect(dlg, &QFileDialog::rejected, this, [done]{ done(false); });
     connect(dlg, &QFileDialog::destroyed, this, [this]{ m_fileDlg = nullptr; });
-    dlg->open();   // not exec(): non-modal, no focus grab
+    dlg->show();   // NOT open(): QDialog::open() is modal by definition and overrides NonModal
 }
 
 bool MainWindow::saveTo(const QString &path)
@@ -927,7 +927,7 @@ void MainWindow::preferences()
         applySearchFont();
         if (m_cfg.gutterDefaultWidth != oldDefault) { applyGutterDefaultWidth(); updateLineMargin(true); }
     });
-    dlg->open();
+    dlg->show();   // NOT open(): QDialog::open() is modal by definition and overrides NonModal
 }
 
 // Search
