@@ -261,11 +261,23 @@ void MainWindow::setupMargins()
         else { m_preHideMarginPx = m_userMarginSet ? m_userMarginPx : numberWidthNeeded(); m_preHideFoldPx = m_userMarginSet ? m_userFoldPx : foldWidth(); m_gutterHidden = true; }
         updateLineMargin(true);
     });
+    // A plain click on the grip (no drag) puts the caret at the start of the clicked line:
+    // the grip covers the first pixels of the text, which made column 0 hard to hit.
+    connect(m_grip, &MarginGrip::clicked, this, [this](int y) {
+        m_ed->setFocus();
+        int edge = 0;
+        for (int m = 0; m < 3; ++m) edge += int(sci(SCI_GETMARGINWIDTHN, m));
+        const intptr_t end = sci(SCI_GETLENGTH);
+        if (y >= sci(SCI_POINTYFROMPOSITION, 0, end) + sci(SCI_TEXTHEIGHT, sci(SCI_LINEFROMPOSITION, end))) return;   // below the last line
+        const intptr_t hit = sci(SCI_POSITIONFROMPOINT, edge + 2, y);
+        sci(SCI_GOTOPOS, sci(SCI_POSITIONFROMLINE, sci(SCI_LINEFROMPOSITION, hit)));
+    });
     connect(m_grip, &MarginGrip::dragged, this, [this](int parentX) { m_pendingEdgeX = parentX - m_ed->viewport()->x(); m_hasPendingEdge = true; });
 }
 
 void MainWindow::positionGrip()
 {
+    syncHScrollInset();
     if (!m_grip || m_draggingGrip) return;
     int edge = 0;
     for (int m = 0; m < 3; ++m) edge += int(sci(SCI_GETMARGINWIDTHN, m));
@@ -348,17 +360,30 @@ static intptr_t bgr(unsigned rgb)     { return ((rgb >> 16) & 0xFF) | (rgb & 0xF
 // Slim, flat scrollbars (Geany-like): no arrow buttons, no outline, a rounded handle coloured from
 // the theme (mid, brighter on hover/drag) on a track that matches the editor background.
 // Set on the scrollbar widgets themselves, so nothing else in the window is affected.
-static QString scrollbarCss(const Theme &t)
+static QString scrollbarCss(const Theme &t, int hInset = 0)   // hInset: left gap of the horizontal bar (the gutter)
 {
     return QStringLiteral(
         "QScrollBar:vertical { background: %1; width: 10px; margin: 0; border: none; }"
-        "QScrollBar:horizontal { background: %1; height: 10px; margin: 0; border: none; }"
+        "QScrollBar:horizontal { background: %1; height: 6px; margin: 0 0 0 %4px; border: none; }"
         "QScrollBar::handle:vertical { background: %2; border: none; border-radius: 4px; min-height: 28px; margin: 1px; }"
-        "QScrollBar::handle:horizontal { background: %2; border: none; border-radius: 4px; min-width: 28px; margin: 1px; }"
+        "QScrollBar::handle:horizontal { background: %2; border: none; border-radius: 2px; min-width: 28px; margin: 1px; }"   // 4px tall: half of the vertical handle
         "QScrollBar::handle:hover, QScrollBar::handle:pressed { background: %3; }"
         "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }"
         "QScrollBar::add-page, QScrollBar::sub-page { background: none; }")
-        .arg(t.editorBackground.name(), t.mid.name(), t.midlight.name());
+        .arg(t.editorBackground.name(), t.mid.name(), t.midlight.name())
+        .arg(hInset);
+}
+
+// The horizontal scrollbar spans the whole viewport, gutter included; the gutter never scrolls
+// sideways, so the bar is inset by the total margin width and starts where the gutter's border ends.
+void MainWindow::syncHScrollInset()
+{
+    if (!m_ed) return;
+    int edge = 0;
+    for (int m = 0; m < 3; ++m) edge += int(sci(SCI_GETMARGINWIDTHN, m));
+    if (edge == m_hInset) return;
+    m_hInset = edge;
+    m_ed->horizontalScrollBar()->setStyleSheet(scrollbarCss(m_theme, m_hInset));
 }
 
 void MainWindow::applyStyles()
@@ -433,7 +458,7 @@ void MainWindow::applyStyles()
     }
     const QString sbCss = scrollbarCss(m_theme);
     m_ed->verticalScrollBar()->setStyleSheet(sbCss);
-    m_ed->horizontalScrollBar()->setStyleSheet(sbCss);
+    m_ed->horizontalScrollBar()->setStyleSheet(scrollbarCss(m_theme, m_hInset));
     if (m_results) m_results->setScrollStyle(sbCss);
     updateLineMargin(true);   // font metrics changed
 }

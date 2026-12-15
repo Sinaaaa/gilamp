@@ -12,7 +12,7 @@ public:
     explicit MarginGrip(QWidget *parent) : QWidget(parent)
     {
         setCursor(Qt::SplitHCursor);
-        setToolTip(tr("Drag to resize gutter, drag all the way left to hide, double-click to restore"));
+        setToolTip(tr("Drag to resize gutter, drag all the way left to hide, double-click to restore, click to put the cursor at the start of that line"));
     }
     void setEdge(int edge, int y, int height)
     {
@@ -30,6 +30,7 @@ signals:
     void dragStarted();
     void dragFinished();
     void doubleClicked();
+    void clicked(int y);             // press + release without dragging; y in the grip's (= viewport's) coordinates
 protected:
     void paintEvent(QPaintEvent *) override
     {
@@ -63,7 +64,7 @@ protected:
         if (!m_drag) return;
         m_drag = false; releaseMouse(); m_hover = false; update();
         if (m_sawDoubleClick && !m_dragMoved) { m_sawDoubleClick = false; emit doubleClicked(); }
-        else emit dragFinished();
+        else { emit dragFinished(); if (!m_dragMoved) emit clicked(int(e->position().y())); }
         e->accept();
     }
     void mouseDoubleClickEvent(QMouseEvent *e) override

@@ -59,6 +59,7 @@ private:
     void showResultsBar(int percent, bool onlyIfHidden);
     void applySearchFont();
     void hideResults();
+    void syncHScrollInset();         // bottom scrollbar starts where the gutter ends
     void rubberStop();
     void rubberTick();
 
@@ -83,6 +84,7 @@ private:
     bool   m_rbDown = false;          // left button pressed in the text area
     bool   m_rbScrolling = false;     // mouse is beyond the top/bottom edge and we are scrolling
     double m_rbAccum = 0, m_rbLastT = 0;
+    int    m_hInset = 0;              // current left inset (px) of the horizontal scrollbar
     QSplitter *m_split = nullptr;                 // editor on top, results bar below (hidden until used)
     SearchDialog *m_findDlg = nullptr;
     ReplaceDialog *m_replDlg = nullptr;
