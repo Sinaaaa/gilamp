@@ -7,9 +7,6 @@
 #include <algorithm>
 #include <cmath>
 
-// The small solid rectangle shown on the gutter's drag line while it is hovered or dragged.
-// A separate child widget (not part of the 4px-wide grip), so it can be wider than the hit area;
-// it never takes mouse events.
 class GripBadge : public QWidget {
 public:
     explicit GripBadge(QWidget *parent) : QWidget(parent)
@@ -67,10 +64,7 @@ protected:
         p.setOpacity(m_drag ? 0.35 : 0.15);
         p.fillRect(rect(), palette().color(QPalette::Highlight));
     }
-    void enterEvent(QEnterEvent *e) override
-    {
-        updateZone(int(e->position().y()));
-    }
+    void enterEvent(QEnterEvent *e) override { updateZone(int(e->position().y())); }
     void leaveEvent(QEvent *) override
     {
         if (!m_drag) {
@@ -88,7 +82,6 @@ protected:
         m_pressY = ly;
         m_dragMoved = false;
         m_sawDoubleClick = false;
-
         if (isHotZone(ly)) {
             m_drag = true;
             m_dx = m_edgeLocal - int(e->position().x());
@@ -105,7 +98,6 @@ protected:
     void mouseMoveEvent(QMouseEvent *e) override
     {
         const int ly = int(e->position().y());
-
         if (m_drag && (e->buttons() & Qt::LeftButton)) {
             if (std::abs(e->position().x() - m_pressPos.x()) > 3 ||
                 std::abs(e->position().y() - m_pressPos.y()) > 3)
@@ -121,19 +113,16 @@ protected:
             updateBadge(ly);
             return;
         }
-
         if (m_pendingClick && (e->buttons() & Qt::LeftButton)) {
             if (std::abs(e->position().x() - m_pressPos.x()) > 3 ||
                 std::abs(e->position().y() - m_pressPos.y()) > 3)
                 m_pendingClick = false;
         }
-
         updateZone(ly);
     }
     void mouseReleaseEvent(QMouseEvent *e) override
     {
         if (e->button() != Qt::LeftButton) return;
-
         if (m_drag) {
             m_drag = false;
             releaseMouse();
@@ -168,26 +157,17 @@ private:
         const int zone = std::max(8, m_height / 20);
         return localY < zone || localY >= m_height - zone;
     }
-
     void updateZone(int localY)
     {
         if (isHotZone(localY)) {
-            if (!m_hover) {
-                m_hover = true;
-                update();
-            }
+            if (!m_hover) { m_hover = true; update(); }
             updateBadge(localY);
             setCursor(Qt::BlankCursor);
         } else {
-            if (m_hover) {
-                m_hover = false;
-                update();
-                m_badge->hide();
-            }
+            if (m_hover) { m_hover = false; update(); m_badge->hide(); }
             setCursor(Qt::IBeamCursor);
         }
     }
-
     void updateBadge(int localY)
     {
         m_lastY = localY;
@@ -199,7 +179,6 @@ private:
         m_badge->raise();
         m_badge->show();
     }
-
     GripBadge *m_badge = nullptr;
     QColor m_colNormal = Qt::gray, m_colActive = Qt::lightGray;
     int  m_lastY = 0;

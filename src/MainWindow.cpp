@@ -65,7 +65,7 @@ MainWindow::MainWindow(const QString &initialFile)
     search->addAction(tr("Find Previous"),  QKeySequence::FindPrevious, this, [this]{ findStep(false); });
     search->addAction(tr("Replace..."),     QKeySequence(Qt::CTRL | Qt::Key_H), this, &MainWindow::showReplace);
 
-    // Central area: optional "Read Only Mode!" banner on top, then the editor/results splitter.
+    // Central area: banners on top, then the editor/results splitter.
     auto *central = new QWidget(this);
     auto *vlay = new QVBoxLayout(central);
     vlay->setContentsMargins(0, 0, 0, 0);
@@ -76,6 +76,12 @@ MainWindow::MainWindow(const QString &initialFile)
     m_staleBanner->setAutoFillBackground(true);
     m_staleBanner->hide();
     vlay->addWidget(m_staleBanner);
+
+    m_toast = new QLabel(central);
+    m_toast->setAlignment(Qt::AlignCenter);
+    m_toast->setAutoFillBackground(true);
+    m_toast->hide();
+    vlay->addWidget(m_toast);
 
     m_split = new QSplitter(Qt::Vertical, central);
     m_split->setChildrenCollapsible(false);
@@ -175,7 +181,7 @@ void MainWindow::applyTheme()
     // No Fusion/native white leftovers: the bar paints from the palette.
     menuBar()->setAutoFillBackground(true);
 
-    // Refresh the read-only banner colours/font if it is currently visible.
+    // Refresh banners if currently visible.
     if (m_externallyModified)
         setExternallyModified(true);
 }
@@ -564,7 +570,6 @@ void MainWindow::setExternallyModified(bool on)
     if (m_staleBanner) {
         m_staleBanner->setVisible(on);
         if (on) {
-            // Large red warning using the theme's error colour and 2× text font size.
             QFont f(m_cfg.fontFamily);
             f.setPointSize(qMax(12, m_cfg.fontSize * 2));
             f.setBold(true);
@@ -572,7 +577,6 @@ void MainWindow::setExternallyModified(bool on)
             QPalette pal = m_staleBanner->palette();
             const QColor err = m_theme.syntax[Languages::Error];
             pal.setColor(QPalette::WindowText, err);
-            // Slight tint of the error colour on the banner background so it stands out.
             QColor bg = m_theme.window;
             bg.setRed(qMin(255, bg.red() + 40));
             bg.setGreen(qMax(0, bg.green() - 10));
@@ -596,7 +600,6 @@ void MainWindow::watchCurrentPath()
 void MainWindow::onFileChanged(const QString &path)
 {
     if (path != m_path) return;
-    // Some platforms remove the path after a change; put it back.
     if (m_watcher && !m_watcher->files().contains(path) && QFileInfo::exists(path))
         m_watcher->addPath(path);
     if (m_ignoreNextChange) {
@@ -604,6 +607,30 @@ void MainWindow::onFileChanged(const QString &path)
         return;
     }
     setExternallyModified(true);
+}
+
+void MainWindow::showToast(const QString &text)
+{
+    if (!m_toast) return;
+    // Orange from the theme (Number / Constant colour — orange in Tokyo Night, peach in Catppuccin).
+    const QColor orange = m_theme.syntax[Languages::Number];
+    QFont f(m_cfg.fontFamily);
+    f.setPointSize(qMax(12, m_cfg.fontSize * 2));
+    f.setBold(true);
+    m_toast->setFont(f);
+    m_toast->setText(text);
+    QPalette pal = m_toast->palette();
+    pal.setColor(QPalette::WindowText, orange);
+    QColor bg = m_theme.window;
+    // Warm tint so the toast stands out against the editor background.
+    bg.setRed(qMin(255, bg.red() + 30));
+    bg.setGreen(qMin(255, bg.green() + 15));
+    bg.setBlue(qMax(0, bg.blue() - 10));
+    pal.setColor(QPalette::Window, bg);
+    m_toast->setPalette(pal);
+    m_toast->show();
+    // Auto-hide after 300 ms.
+    QTimer::singleShot(300, m_toast, &QLabel::hide);
 }
 
 bool MainWindow::maybeSave()
@@ -700,7 +727,6 @@ bool MainWindow::saveAs()
 bool MainWindow::saveTo(const QString &path)
 {
     if (!m_ed) return false;
-    // Refuse ordinary Save when the file was changed externally; force the caller to use Save As.
     if (m_externallyModified && path == m_path)
         return false;
 
@@ -708,8 +734,8 @@ bool MainWindow::saveTo(const QString &path)
     QByteArray buf(int(len) + 1, '\0');
     sci(SCI_GETTEXT, len + 1, reinterpret_cast<intptr_t>(buf.data()));
 
-    m_ignoreNextChange = true;                      // our own write must not trip the watcher
-    QSaveFile f(path);                              // atomic write
+    m_ignoreNextChange = true;
+    QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly) || f.write(buf.constData(), len) != len || !f.commit()) {
         m_ignoreNextChange = false;
         QMessageBox::critical(this, tr("GiLamp"), tr("Cannot save %1:\n%2").arg(path, f.errorString()));
@@ -721,6 +747,7 @@ bool MainWindow::saveTo(const QString &path)
     setExternallyModified(false);
     watchCurrentPath();
     updateTitle();
+    showToast(tr("File Saved"));
     return true;
 }
 
@@ -1011,11 +1038,14 @@ void MainWindow::replaceAll(bool selectionOnly)
     updateLineMargin();
 
     m_replDlg->hide();
-    ensureResults();
-    const QString title = tr("Replace \"%1\" with \"%2\"").arg(o.text, m_replDlg->replacement());
-    const QString line = bad ? tr("Invalid regular expression")
-                             : (count == 1 ? tr("1 replacement made") : tr("%1 replacements made").arg(count));
-    m_results->setMessage(title, line);
-    showResultsBar(m_cfg.replaceHeightPct, false);    // short bar, even if it was open at another height
+    if (bad) {
+        ensureResults();
+        m_results->setMessage(tr("Replace \"%1\" with \"%2\"").arg(o.text, m_replDlg->replacement()),
+                              tr("Invalid regular expression"));
+        showResultsBar(m_cfg.replaceHeightPct, false);
+    } else {
+        // Brief orange toast instead of the results bar for a successful replace.
+        showToast(count == 1 ? tr("Replaced 1 String") : tr("Replaced %1 Strings").arg(count));
+    }
     if (m_ed) m_ed->setFocus();
 }

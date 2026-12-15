@@ -68,6 +68,7 @@ private:
     void setExternallyModified(bool on);
     void watchCurrentPath();
     void onFileChanged(const QString &path);
+    void showToast(const QString &text);   // brief orange banner (save / replace count)
 
     ScintillaEditBase *m_ed = nullptr;
     const Languages::Lang *m_lang = nullptr;
@@ -99,7 +100,8 @@ private:
     QString m_path;
     QString m_initialFile;
     QFileSystemWatcher *m_watcher = nullptr;
-    QLabel *m_staleBanner = nullptr;
+    QLabel *m_staleBanner = nullptr;   // persistent "Read Only Mode!"
+    QLabel *m_toast = nullptr;         // brief "File Saved" / "Replaced N strings"
     QAction *m_saveAct = nullptr;
     bool    m_externallyModified = false;
     bool    m_ignoreNextChange = false;
