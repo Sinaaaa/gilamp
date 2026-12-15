@@ -29,16 +29,16 @@ protected:
 private:
     intptr_t sci(unsigned msg, uintptr_t w = 0, intptr_t l = 0) const;
 
-    void initEditor();          // runs right after the window is first shown
-    void applyStyles();         // font, colours, line numbers, language colours
-    void applyLexer();          // (re)create the Lexilla lexer for m_lang
+    void initEditor();
+    void applyStyles();
+    void applyLexer();
     void setLanguageFor(const QString &path, qint64 size = 0);
     void updateLineMargin(bool force = false);
     int  foldWidth() const;
     void applyGutterDefaultWidth();
     void applyMenuFont();
     void applyTheme();
-    void setupMargins();        // line numbers (0), fold strip (2)
+    void setupMargins();
     void positionGrip();
     int  numberWidthNeeded() const;
     bool maybeSave();
@@ -50,19 +50,19 @@ private:
     bool saveTo(const QString &path);
     void preferences();
     void updateTitle();
-    void showFind();                 // Ctrl+F: open the (lazily created) find dialog
-    void findStep(bool forward);     // Next / Previous, wraps around
-    void findInDocument();           // fill the bottom results bar
+    void showFind();
+    void findStep(bool forward);
+    void findInDocument();
     void selectMatch(intptr_t start, intptr_t end);
     bool findWith(const SearchOptions &o, bool forward);
-    void showReplace();              // Ctrl+H
-    void replaceOne();               // replace current match, then find next
+    void showReplace();
+    void replaceOne();
     void replaceAll(bool selectionOnly);
     void ensureResults();
     void showResultsBar(int percent, bool onlyIfHidden);
     void applySearchFont();
     void hideResults();
-    void syncHScrollInset();         // bottom scrollbar starts where the gutter ends
+    void syncHScrollInset();
     void rubberStop();
     void rubberTick();
     void setExternallyModified(bool on);
@@ -72,7 +72,7 @@ private:
     ScintillaEditBase *m_ed = nullptr;
     const Languages::Lang *m_lang = nullptr;
     int     m_lastNeeded = -1;
-    bool    m_gutterHidden = false;   // line numbers + fold strip hidden together
+    bool    m_gutterHidden = false;
     static constexpr int kFoldWidth = 16;
     int     m_userMarginPx = 0;
     int     m_userFoldPx = 16;
@@ -80,18 +80,17 @@ private:
     int     m_pendingEdgeX = -1;
     bool    m_hasPendingEdge = false;
     int     m_lastGutterFontSize = 10;
-    bool    m_userMarginSet = false; // true once the user has ever dragged (overrides automatic width)
-    bool    m_draggingGrip = false;  // while true, positionGrip() must not move the grip
-    int     m_preHideMarginPx = 0;   // width to restore on double-click / drag-out of hidden state
+    bool    m_userMarginSet = false;
+    bool    m_draggingGrip = false;
+    int     m_preHideMarginPx = 0;
     MarginGrip *m_grip = nullptr;
-    // rubberband (drag-select) auto-scroll
     QTimer *m_rbTimer = nullptr;
     QElapsedTimer m_rbClock;
-    bool   m_rbDown = false;          // left button pressed in the text area
-    bool   m_rbScrolling = false;     // mouse is beyond the top/bottom edge and we are scrolling
+    bool   m_rbDown = false;
+    bool   m_rbScrolling = false;
     double m_rbAccum = 0, m_rbLastT = 0;
-    int    m_hInset = 0;              // current left inset (px) of the horizontal scrollbar
-    QSplitter *m_split = nullptr;                 // editor on top, results bar below (hidden until used)
+    int    m_hInset = 0;
+    QSplitter *m_split = nullptr;
     SearchDialog *m_findDlg = nullptr;
     ReplaceDialog *m_replDlg = nullptr;
     SearchResultsPanel *m_results = nullptr;
@@ -103,5 +102,5 @@ private:
     QLabel *m_staleBanner = nullptr;
     QAction *m_saveAct = nullptr;
     bool    m_externallyModified = false;
-    bool    m_ignoreNextChange = false;   // suppress the notification from our own save
+    bool    m_ignoreNextChange = false;
 };

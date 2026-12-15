@@ -28,15 +28,14 @@ class MarginGrip : public QWidget {
     Q_OBJECT
 public:
     static constexpr int kHit = 4;
-    static constexpr int kBadgeW = 10, kBadgeH = 40;   // the hover/drag rectangle (try 20 for a shorter one)
+    static constexpr int kBadgeW = 10, kBadgeH = 40;
     explicit MarginGrip(QWidget *parent) : QWidget(parent)
     {
-        setMouseTracking(true);                       // follow the mouse while merely hovering
+        setMouseTracking(true);
         m_badge = new GripBadge(parent);
         m_badge->setFixedSize(kBadgeW, kBadgeH);
         setToolTip(tr("Drag at the very top or bottom to resize gutter; click anywhere on the edge to put the cursor at the start of that line"));
     }
-    // normal = scrollbar handle colour, active = the handle's hover/pressed colour (while dragging)
     void setBadgeColors(const QColor &normal, const QColor &active)
     {
         m_colNormal = normal; m_colActive = active;
@@ -59,7 +58,7 @@ signals:
     void dragStarted();
     void dragFinished();
     void doubleClicked();
-    void clicked(int y);             // press + release without dragging; y in the grip's (= viewport's) coordinates
+    void clicked(int y);
 protected:
     void paintEvent(QPaintEvent *) override
     {
@@ -78,7 +77,7 @@ protected:
             m_hover = false;
             update();
             m_badge->hide();
-            unsetCursor();                              // let the editor restore its I-beam
+            unsetCursor();
         }
     }
     void mousePressEvent(QMouseEvent *e) override
@@ -91,7 +90,6 @@ protected:
         m_sawDoubleClick = false;
 
         if (isHotZone(ly)) {
-            // Start a resize drag
             m_drag = true;
             m_dx = m_edgeLocal - int(e->position().x());
             grabMouse();
@@ -100,7 +98,6 @@ protected:
             updateBadge(ly);
             setCursor(Qt::BlankCursor);
         } else {
-            // Middle zone: prepare for a possible click-to-caret; do not grab
             m_pendingClick = true;
         }
         e->accept();
@@ -121,13 +118,11 @@ protected:
                 update();
             }
             emit dragged(edge);
-            updateBadge(ly);                            // badge follows freely while dragging
+            updateBadge(ly);
             return;
         }
 
-        // Not dragging
         if (m_pendingClick && (e->buttons() & Qt::LeftButton)) {
-            // User moved while pressed in middle → cancel the click
             if (std::abs(e->position().x() - m_pressPos.x()) > 3 ||
                 std::abs(e->position().y() - m_pressPos.y()) > 3)
                 m_pendingClick = false;
@@ -155,7 +150,6 @@ protected:
                     emit clicked(int(e->position().y()));
             }
         } else if (m_pendingClick) {
-            // Pure click in the middle 90% → put caret at start of line
             m_pendingClick = false;
             emit clicked(m_pressY);
         }
@@ -168,15 +162,13 @@ protected:
         e->accept();
     }
 private:
-    // Top 5% or bottom 5% of the grip height. Middle 90% is for click-to-caret only.
     bool isHotZone(int localY) const
     {
         if (m_height <= 0) return false;
-        const int zone = std::max(8, m_height / 20);   // at least 8 px so small windows stay usable
+        const int zone = std::max(8, m_height / 20);
         return localY < zone || localY >= m_height - zone;
     }
 
-    // Update hover state, badge visibility and cursor according to the current zone.
     void updateZone(int localY)
     {
         if (isHotZone(localY)) {
@@ -192,11 +184,10 @@ private:
                 update();
                 m_badge->hide();
             }
-            setCursor(Qt::IBeamCursor);                 // normal text cursor in the middle
+            setCursor(Qt::IBeamCursor);
         }
     }
 
-    // Centre the rectangle on the drag line, level with the mouse, kept inside the grip's height.
     void updateBadge(int localY)
     {
         m_lastY = localY;
@@ -217,5 +208,5 @@ private:
     int  m_pressY = 0;
     bool m_hover = false, m_drag = false, m_dragMoved = false;
     bool m_sawDoubleClick = false;
-    bool m_pendingClick = false;                        // press started in middle zone
+    bool m_pendingClick = false;
 };

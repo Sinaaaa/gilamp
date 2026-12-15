@@ -77,7 +77,7 @@ MainWindow::MainWindow(const QString &initialFile)
     m_staleBanner->hide();
     vlay->addWidget(m_staleBanner);
 
-    m_split = new QSplitter(Qt::Vertical, central);   // cheap; the editor and results bar are added later
+    m_split = new QSplitter(Qt::Vertical, central);
     m_split->setChildrenCollapsible(false);
     m_split->setHandleWidth(3);
     vlay->addWidget(m_split, 1);
@@ -177,7 +177,7 @@ void MainWindow::applyTheme()
 
     // Refresh the read-only banner colours/font if it is currently visible.
     if (m_externallyModified)
-        setExternallyModified(true);   // re-applies font + palette from the new theme
+        setExternallyModified(true);
 }
 void MainWindow::applyMenuFont()
 {
@@ -558,7 +558,9 @@ void MainWindow::updateTitle()
 void MainWindow::setExternallyModified(bool on)
 {
     m_externallyModified = on;
-    if (m_saveAct) m_saveAct->setEnabled(!on);
+    // Hide Save completely while read-only (removes it from the File menu and disables Ctrl+S).
+    if (m_saveAct)
+        m_saveAct->setVisible(!on);
     if (m_staleBanner) {
         m_staleBanner->setVisible(on);
         if (on) {
@@ -606,7 +608,8 @@ void MainWindow::onFileChanged(const QString &path)
 
 bool MainWindow::maybeSave()
 {
-    if (!m_ed || !sci(SCI_GETMODIFY)) return true;
+    // In read-only mode the buffer is stale; do not nag about "unsaved changes".
+    if (!m_ed || m_externallyModified || !sci(SCI_GETMODIFY)) return true;
     const auto r = QMessageBox::warning(this, tr("GiLamp"),
         tr("The document has unsaved changes."),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
