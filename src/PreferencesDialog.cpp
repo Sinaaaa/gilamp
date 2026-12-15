@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QScrollArea>
 #include <QStyle>
+#include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QVBoxLayout>
 PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDialog(parent)
@@ -27,6 +28,11 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_replaceHeight->setValue(cfg.replaceHeightPct);
     m_hotSwap = new QCheckBox(tr("Code colours: swap green to orange, purple to pink"), this);
     m_hotSwap->setChecked(cfg.hotSwap);
+    m_rbSpeed = new QSpinBox(this); m_rbSpeed->setRange(1, 500); m_rbSpeed->setSuffix(tr(" lines/s"));
+    m_rbSpeed->setValue(cfg.rubberSpeed);
+    m_rbMult = new QDoubleSpinBox(this); m_rbMult->setRange(1.0, 20.0); m_rbMult->setSingleStep(0.5);
+    m_rbMult->setDecimals(1); m_rbMult->setSuffix(tr("x")); m_rbMult->setValue(cfg.rubberMultiplier);
+    m_rbMult->setToolTip(tr("Applied after the view has been auto-scrolling for 3 seconds"));
     m_theme = new ThemeComboBox(this);
     m_theme->addItems(Theme::names());   // builtins until first open; see ThemeComboBox
     m_theme->setCurrentText(cfg.theme);
@@ -37,6 +43,9 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     auto *searchForm = new QFormLayout; searchForm->addRow(tr("Font:"), m_searchFont); searchForm->addRow(tr("Size:"), m_searchSize);
     searchForm->addRow(tr("Height after search:"), m_searchHeight);
     searchForm->addRow(tr("Height after replace:"), m_replaceHeight);
+    auto *scrollForm = new QFormLayout;
+    scrollForm->addRow(tr("Rubberband scrolling speed:"), m_rbSpeed);
+    scrollForm->addRow(tr("Rubberband S. speed multiplier:"), m_rbMult);
     auto *themeForm = new QFormLayout; themeForm->addRow(tr("Theme:"), m_theme);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -48,6 +57,7 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     lay->addWidget(new QLabel(tr("Gutter (line numbers, fold boxes):"))); lay->addLayout(gutterForm);
     lay->addWidget(new QLabel(tr("Menu (top bar):"))); lay->addLayout(menuForm);
     lay->addWidget(new QLabel(tr("Search bar (results):"))); lay->addLayout(searchForm);
+    lay->addWidget(new QLabel(tr("Scrolling (drag-select beyond the edge):"))); lay->addLayout(scrollForm);
     // All the settings live in a scroll area capped to roughly the old dialog height, so more
     // sections can be added without growing the window; OK/Cancel stay pinned underneath.
     auto *scroll = new QScrollArea(this);
@@ -70,4 +80,5 @@ void PreferencesDialog::apply(Config &cfg) const
     cfg.searchFontFamily = m_searchFont->currentFont().family(); cfg.searchFontSize = m_searchSize->value();
     cfg.searchHeightPct = m_searchHeight->value(); cfg.replaceHeightPct = m_replaceHeight->value();
     cfg.theme = m_theme->currentText(); cfg.hotSwap = m_hotSwap->isChecked();
+    cfg.rubberSpeed = m_rbSpeed->value(); cfg.rubberMultiplier = m_rbMult->value();
 }

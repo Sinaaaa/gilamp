@@ -1,4 +1,5 @@
 #pragma once
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include "Config.h"
 #include "Theme.h"
@@ -6,6 +7,7 @@
 class ScintillaEditBase;
 class MarginGrip;
 class QSplitter;
+class QTimer;
 class SearchDialog;
 class ReplaceDialog;
 struct SearchOptions;
@@ -57,6 +59,8 @@ private:
     void showResultsBar(int percent, bool onlyIfHidden);
     void applySearchFont();
     void hideResults();
+    void rubberStop();
+    void rubberTick();
 
     ScintillaEditBase *m_ed = nullptr;
     const Languages::Lang *m_lang = nullptr;
@@ -73,6 +77,12 @@ private:
     bool    m_draggingGrip = false;  // while true, positionGrip() must not move the grip
     int     m_preHideMarginPx = 0;   // width to restore on double-click / drag-out of hidden state
     MarginGrip *m_grip = nullptr;
+    // rubberband (drag-select) auto-scroll
+    QTimer *m_rbTimer = nullptr;
+    QElapsedTimer m_rbClock;
+    bool   m_rbDown = false;          // left button pressed in the text area
+    bool   m_rbScrolling = false;     // mouse is beyond the top/bottom edge and we are scrolling
+    double m_rbAccum = 0, m_rbLastT = 0;
     QSplitter *m_split = nullptr;                 // editor on top, results bar below (hidden until used)
     SearchDialog *m_findDlg = nullptr;
     ReplaceDialog *m_replDlg = nullptr;

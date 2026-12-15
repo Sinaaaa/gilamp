@@ -14,7 +14,7 @@
 //   [Editor] background, foreground, caret, selection, selectionText,
 //            lineNumber, lineNumberBackground, fold, foldBackground
 //   [Syntax] one colour per kind of syntax element (see Languages::Cat):
-//            default, comment, keyword, function, type, class, string, number,
+//            default, comment, keyword, function, type, class, string, doc, number,
 //            constant, property, tag, attribute, preproc, operator, builtin,
 //            this, escape, regex, link, error, heading
 //   [Style]  same keys as [Syntax]; value is none, bold, italic or "bold italic"

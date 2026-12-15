@@ -6,6 +6,7 @@
 #include "Theme.h"
 class QFontComboBox;
 class QSpinBox;
+class QDoubleSpinBox;
 // Theme combo that generates the sample themes the FIRST time it is opened:
 // Theme::ensureSamples() only creates themes/ if it does not exist yet,
 // so the folder appears on demand, never at startup, and never overwrites
@@ -38,4 +39,5 @@ private:
     QSpinBox *m_searchHeight; QSpinBox *m_replaceHeight;
     ThemeComboBox *m_theme;
     QCheckBox *m_hotSwap;
+    QSpinBox *m_rbSpeed; QDoubleSpinBox *m_rbMult;
 };

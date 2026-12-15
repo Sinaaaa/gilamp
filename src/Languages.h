@@ -16,6 +16,7 @@ enum Cat {
     Type,       // type names, std types, CSS element selectors (li)   #2ac3de
     Class,      // CSS class selectors (.foo, &.foo)                   #9ece6a
     String,     // string and char literals                            #9ece6a
+    Doc,        // Python """ / ''' blocks: the theme's usual green (exempt from the green->orange swap)
     Number,     // numeric literals                                    #ff9e64
     Constant,   // true/false/null/nil, CSS values, JSON literals      #ff9e64
     Property,   // CSS properties, JSON/YAML/INI keys                  #7aa2f7

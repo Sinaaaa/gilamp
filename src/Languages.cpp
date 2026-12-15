@@ -25,7 +25,7 @@ static const StyleMap kCpp[] = {
 };
 static const StyleMap kPython[] = {
     {SCE_P_COMMENTLINE, Comment}, {SCE_P_COMMENTBLOCK, Comment}, {SCE_P_NUMBER, Number},
-    {SCE_P_STRING, String}, {SCE_P_CHARACTER, String}, {SCE_P_TRIPLE, String}, {SCE_P_TRIPLEDOUBLE, String},
+    {SCE_P_STRING, String}, {SCE_P_CHARACTER, String}, {SCE_P_TRIPLE, Doc}, {SCE_P_TRIPLEDOUBLE, Doc},
     {SCE_P_FSTRING, String}, {SCE_P_FCHARACTER, String}, {SCE_P_FTRIPLE, String}, {SCE_P_FTRIPLEDOUBLE, String},
     {SCE_P_STRINGEOL, Error}, {SCE_P_WORD, Keyword}, {SCE_P_WORD2, Builtin}, {SCE_P_IDENTIFIER, Default},
     {SCE_P_CLASSNAME, Type}, {SCE_P_DEFNAME, Function}, {SCE_P_DECORATOR, Function}, {SCE_P_OPERATOR, Operator},
@@ -332,7 +332,7 @@ const Lang *forFile(const QString &fileName)
 const char *catKey(Cat c)
 {
     static const char *keys[CatCount] = {
-        "default", "comment", "keyword", "function", "type", "class", "string", "number", "constant",
+        "default", "comment", "keyword", "function", "type", "class", "string", "doc", "number", "constant",
         "property", "tag", "attribute", "preproc", "operator", "builtin", "this", "escape", "regex",
         "link", "error", "heading"
     };

@@ -35,6 +35,7 @@ static Theme baseDark(const QString &name, const QColor &editorBg, const QColor 
     t.syntax[Type]      = C("#2ac3de"); // support.class / support.type, css tags
     t.syntax[Class]     = C("#9ece6a"); // css class selectors
     t.syntax[String]    = C("#9ece6a");
+    t.syntax[Doc]       = C("#9ece6a"); // python """ blocks: the theme's usual green
     t.syntax[Number]    = C("#ff9e64"); // constant.numeric
     t.syntax[Constant]  = C("#ff9e64"); // constant.language, css values
     t.syntax[Property]  = C("#7aa2f7"); // css property names, json keys
@@ -74,6 +75,7 @@ static Theme baseLight()
     t.syntax[Type]      = C("#006c86");
     t.syntax[Class]     = C("#385f0d");
     t.syntax[String]    = C("#385f0d");
+    t.syntax[Doc]       = C("#385f0d");
     t.syntax[Number]    = C("#965027");
     t.syntax[Constant]  = C("#965027");
     t.syntax[Property]  = C("#2959aa");
@@ -123,6 +125,7 @@ static Theme baseCatppuccin(const QString &name, const Cat &p, bool light)
     t.syntax[Type]      = C(p.yellow);
     t.syntax[Class]     = C(p.yellow);
     t.syntax[String]    = C(p.green);
+    t.syntax[Doc]       = C(p.green);
     t.syntax[Number]    = C(p.peach);
     t.syntax[Constant]  = C(p.peach);
     t.syntax[Property]  = C(p.blue);
@@ -267,6 +270,8 @@ Theme Theme::load(const QString &name)
         for (int i = 0; i < Languages::CatCount; ++i) {
             const char *key = Languages::catKey(Languages::Cat(i));
             t.syntax[i] = col("Syntax", key, t.syntax[i]);
+            if (i == Languages::Doc && !s.contains(QStringLiteral("Syntax/doc")))
+                t.syntax[i] = t.syntax[Languages::String];   // older/custom theme files: follow their string colour
             const QString sv = s.value(QStringLiteral("Style/") + QString::fromLatin1(key)).toString().toLower();
             if (!sv.isEmpty())
                 t.fontStyle[i] = (sv.contains(QLatin1String("bold")) ? Languages::FsBold : 0)
@@ -283,6 +288,7 @@ void Theme::hotSwapGreenPurple()
     const QColor num = syntax[Languages::Number];
     const bool numOrange = num.hslSaturationF() > 0.25 && num.hslHue() >= 5 && num.hslHue() <= 50;
     for (int i = 0; i < Languages::CatCount; ++i) {
+        if (i == Languages::Doc) continue;                      // docstrings keep the theme's own green
         const QColor c = syntax[i];
         if (c.hslSaturationF() < 0.2) continue;                 // greys stay as they are
         const int h = c.hslHue();                               // 0..359

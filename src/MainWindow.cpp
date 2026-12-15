@@ -17,6 +17,10 @@
 #include <QPalette>
 #include <QSplitter>
 #include <QSaveFile>
+#include <QCursor>
+#include <QElapsedTimer>
+#include <QGuiApplication>
+#include <QMouseEvent>
 #include <QTimer>
 #include <algorithm>
 #include <string>
@@ -82,6 +86,10 @@ void MainWindow::initEditor()
     setupMargins();
     applyStyles();
     updateLineMargin(true);
+    m_rbTimer = new QTimer(this);
+    m_rbTimer->setTimerType(Qt::PreciseTimer);
+    m_rbTimer->setInterval(16);
+    connect(m_rbTimer, &QTimer::timeout, this, &MainWindow::rubberTick);
     connect(m_ed, &ScintillaEditBase::savePointChanged, this, [this](bool){ updateTitle(); });
     connect(m_ed, &ScintillaEditBase::linesAdded, this, [this]{ updateLineMargin(); });
     m_ed->setFocus();
@@ -166,7 +174,7 @@ void MainWindow::applyMenuFont()
     //  * :separator -> height 0, so even a leftover separator is invisible.
     //  * icon/indicator -> 0, so no blank icon gutter on the left.
     QString css = QStringLiteral(
-        "QMenuBar { background: %1; color: %2; padding: 0px; margin: 0px; border: none; }"
+        "QMenuBar { background: %1; color: %6; padding: 0px; margin: 0px; border: none; }"   // top labels: comment colour
         "QMenuBar::item { padding: 1px 8px 1px 8px; margin: 0px; background: transparent; }"
         "QMenuBar::item:selected, QMenuBar::item:pressed { background: %3; color: %4; }"
         "QMenu { background: %1; color: %2; padding: 2px; margin: 0px; border: 1px solid %5; }"
@@ -176,7 +184,8 @@ void MainWindow::applyMenuFont()
         "QMenu::indicator { width: 0px; height: 0px; left: 0px; }"
         "QMenu::separator { height: 0px; margin: 0px; background: transparent; }")
         .arg(m_theme.window.name(), m_theme.windowText.name(), m_theme.highlight.name(),
-             m_theme.highlightedText.name(), m_theme.mid.name());
+             m_theme.highlightedText.name(), m_theme.mid.name(),
+             m_theme.syntax[Languages::Comment].name());
     const QString kMenuCss = css;
     menuBar()->setAutoFillBackground(true);
     menuBar()->setStyleSheet(kMenuCss);
@@ -265,7 +274,71 @@ void MainWindow::positionGrip()
 bool MainWindow::eventFilter(QObject *o, QEvent *e)
 {
     if (m_ed && (o == m_ed || o == m_ed->viewport()) && e->type() == QEvent::Resize) positionGrip();
+    if (m_ed && o == m_ed->viewport()) {
+        switch (e->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick: {
+            const auto *me = static_cast<QMouseEvent *>(e);
+            int margins = 0;                                   // presses on the gutter keep Scintilla's line-select behaviour
+            for (int m = 0; m < 3; ++m) margins += int(sci(SCI_GETMARGINWIDTHN, m));
+            m_rbDown = me->button() == Qt::LeftButton && me->position().x() >= margins;
+            break;
+        }
+        case QEvent::MouseMove: {
+            const auto *me = static_cast<QMouseEvent *>(e);
+            if (!m_rbDown || !(me->buttons() & Qt::LeftButton)) break;
+            const int y = int(me->position().y());
+            if (y < 0 || y >= m_ed->viewport()->height()) {    // dragging beyond the top/bottom edge
+                if (!m_rbScrolling) {
+                    m_rbScrolling = true; m_rbAccum = 0; m_rbLastT = 0;
+                    m_rbClock.start();
+                    m_rbTimer->start();
+                }
+                return true;    // swallow: Scintilla's own autoscroll depends on mouse distance and moves in whole-line jumps
+            }
+            if (m_rbScrolling) rubberStop();                   // back inside: Scintilla drives the selection again
+            break;
+        }
+        case QEvent::MouseButtonRelease:
+            rubberStop(); m_rbDown = false;
+            break;
+        default: break;
+        }
+    }
     return QMainWindow::eventFilter(o, e);
+}
+
+void MainWindow::rubberStop()
+{
+    m_rbScrolling = false;
+    if (m_rbTimer) m_rbTimer->stop();
+}
+
+// Two speeds only: speed 1 (lines/s) until the scroll has run for 3 s, then speed 1 * multiplier.
+// Mouse distance and mouse speed are ignored on purpose. Scintilla scrolls in whole lines, so
+// "smooth" here means a steady, evenly paced rate (fractional lines are carried over between ticks).
+void MainWindow::rubberTick()
+{
+    if (!m_ed || !m_rbScrolling) { rubberStop(); return; }
+    if (!(QGuiApplication::mouseButtons() & Qt::LeftButton)) { rubberStop(); m_rbDown = false; return; }
+    QWidget *vp = m_ed->viewport();
+    const QPoint p = vp->mapFromGlobal(QCursor::pos());
+    if (p.y() >= 0 && p.y() < vp->height()) { rubberStop(); return; }
+    const int dir = p.y() < 0 ? -1 : 1;
+
+    const double t = m_rbClock.elapsed() / 1000.0;
+    const double dt = std::min(t - m_rbLastT, 0.1);            // a stalled UI must not cause a big jump
+    m_rbLastT = t;
+    const double speed = t < 3.0 ? m_cfg.rubberSpeed : m_cfg.rubberSpeed * m_cfg.rubberMultiplier;
+    m_rbAccum += dir * speed * dt;
+    const int whole = int(m_rbAccum);                          // truncates toward zero
+    if (whole != 0) { m_rbAccum -= whole; sci(SCI_LINESCROLL, 0, whole); }
+
+    // keep the selection end on the edge line, under the mouse's x
+    const int x = std::clamp(p.x(), 0, std::max(0, vp->width() - 1));
+    const int y = dir < 0 ? 0 : std::max(0, vp->height() - 1);
+    const intptr_t pos = sci(SCI_POSITIONFROMPOINT, x, y);
+    if (pos != sci(SCI_GETCURRENTPOS)) sci(SCI_SETCURRENTPOS, pos);   // keeps the anchor, extends the selection
 }
 
 static intptr_t bgr(const QColor &c) { return c.red() | (c.green() << 8) | (c.blue() << 16); }
