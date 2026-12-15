@@ -4,6 +4,7 @@ project(GiLamp LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
+include(GNUInstallDirs)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
@@ -52,4 +53,28 @@ target_compile_options(gilamp PRIVATE -include cstdint)  # GCC 13+: Scintilla om
 target_link_libraries(gilamp PRIVATE Qt6::Widgets lexilla)
 if(TARGET Qt6::Core5Compat)
   target_link_libraries(gilamp PRIVATE Qt6::Core5Compat)
+endif()
+
+# ---------------------------------------------------------------- install / uninstall
+#   cmake -B build && cmake --build build
+#   sudo cmake --install build        (or: cd build && sudo make install)
+#   sudo make uninstall               (from the build directory)
+install(TARGETS gilamp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES packaging/gilamp.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES packaging/gilamp.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+# refresh the desktop/icon caches so the menu entry shows up immediately (skipped for staged DESTDIR installs)
+install(CODE [[
+  if("$ENV{DESTDIR}" STREQUAL "")
+    execute_process(COMMAND update-desktop-database -q ${CMAKE_INSTALL_PREFIX}/share/applications
+                    ERROR_QUIET OUTPUT_QUIET)
+    execute_process(COMMAND gtk-update-icon-cache -q -t -f ${CMAKE_INSTALL_PREFIX}/share/icons/hicolor
+                    ERROR_QUIET OUTPUT_QUIET)
+  endif()
+]])
+
+# `make uninstall`: removes exactly the files recorded by the last `make install`
+if(NOT TARGET uninstall)
+  configure_file(${CMAKE_SOURCE_DIR}/cmake_uninstall.cmake.in ${CMAKE_BINARY_DIR}/cmake_uninstall.cmake @ONLY)
+  add_custom_target(uninstall COMMAND ${CMAKE_COMMAND} -P ${CMAKE_BINARY_DIR}/cmake_uninstall.cmake
+                    COMMENT "Uninstalling GiLamp")
 endif()

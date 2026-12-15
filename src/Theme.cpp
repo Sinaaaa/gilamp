@@ -276,3 +276,23 @@ Theme Theme::load(const QString &name)
     }
     return t;
 }
+
+void Theme::hotSwapGreenPurple()
+{
+    // The theme's own orange is its Number colour (orange in Tokyo Night, peach in Catppuccin).
+    const QColor num = syntax[Languages::Number];
+    const bool numOrange = num.hslSaturationF() > 0.25 && num.hslHue() >= 5 && num.hslHue() <= 50;
+    for (int i = 0; i < Languages::CatCount; ++i) {
+        const QColor c = syntax[i];
+        if (c.hslSaturationF() < 0.2) continue;                 // greys stay as they are
+        const int h = c.hslHue();                               // 0..359
+        if (h >= 70 && h <= 160) {                              // green  -> orange
+            if (numOrange)
+                syntax[i] = QColor::fromHslF(qMin(45, num.hslHue() + 10) / 360.0, num.hslSaturationF(), num.lightnessF());
+            else
+                syntax[i] = QColor::fromHslF(30 / 360.0, c.hslSaturationF(), c.lightnessF());
+        } else if (h >= 250 && h <= 305) {                      // purple -> faded pink
+            syntax[i] = QColor::fromHslF(345 / 360.0, c.hslSaturationF() * 0.65, c.lightnessF());
+        }
+    }
+}

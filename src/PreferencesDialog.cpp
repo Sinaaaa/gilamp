@@ -25,6 +25,8 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_searchHeight->setValue(cfg.searchHeightPct);
     m_replaceHeight = new QSpinBox(this); m_replaceHeight->setRange(5, 80); m_replaceHeight->setSuffix(tr(" %"));
     m_replaceHeight->setValue(cfg.replaceHeightPct);
+    m_hotSwap = new QCheckBox(tr("Code colours: swap green to orange, purple to pink"), this);
+    m_hotSwap->setChecked(cfg.hotSwap);
     m_theme = new ThemeComboBox(this);
     m_theme->addItems(Theme::names());   // builtins until first open; see ThemeComboBox
     m_theme->setCurrentText(cfg.theme);
@@ -41,7 +43,7 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     auto *content = new QWidget;
     auto *lay = new QVBoxLayout(content);
-    lay->addWidget(new QLabel(tr("Theme:"))); lay->addLayout(themeForm);
+    lay->addWidget(new QLabel(tr("Theme:"))); lay->addLayout(themeForm); lay->addWidget(m_hotSwap);
     lay->addWidget(new QLabel(tr("Text (opened file):"))); lay->addLayout(textForm);
     lay->addWidget(new QLabel(tr("Gutter (line numbers, fold boxes):"))); lay->addLayout(gutterForm);
     lay->addWidget(new QLabel(tr("Menu (top bar):"))); lay->addLayout(menuForm);
@@ -67,5 +69,5 @@ void PreferencesDialog::apply(Config &cfg) const
     cfg.menuFontFamily = m_menuFont->currentFont().family(); cfg.menuFontSize = m_menuSize->value();
     cfg.searchFontFamily = m_searchFont->currentFont().family(); cfg.searchFontSize = m_searchSize->value();
     cfg.searchHeightPct = m_searchHeight->value(); cfg.replaceHeightPct = m_replaceHeight->value();
-    cfg.theme = m_theme->currentText();
+    cfg.theme = m_theme->currentText(); cfg.hotSwap = m_hotSwap->isChecked();
 }

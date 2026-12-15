@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=GiLamp
+GenericName=Text Editor
+Comment=Fast, lightweight text and code editor
+Exec=gilamp %f
+Icon=gilamp
+Terminal=false
+Categories=Utility;TextEditor;Development;
+Keywords=editor;text;code;programming;
+MimeType=text/plain;text/markdown;text/x-c;text/x-csrc;text/x-chdr;text/x-c++;text/x-c++src;text/x-c++hdr;text/x-python;text/x-lua;text/x-cmake;text/x-makefile;text/html;text/css;text/xml;application/json;application/xml;application/x-yaml;application/x-shellscript;application/x-desktop;
+StartupNotify=true

@@ -1,4 +1,5 @@
 #pragma once
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include "Config.h"
@@ -36,4 +37,5 @@ private:
     QFontComboBox *m_searchFont; QSpinBox *m_searchSize;
     QSpinBox *m_searchHeight; QSpinBox *m_replaceHeight;
     ThemeComboBox *m_theme;
+    QCheckBox *m_hotSwap;
 };

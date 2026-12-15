@@ -8,6 +8,7 @@ struct Config {
     int     gutterDefaultWidth = -1;
     QString menuFontFamily = QStringLiteral("Sans Serif");
     QString theme = QStringLiteral("Tokyo Night Storm");
+    bool    hotSwap = true;   // code colours: green -> orange, purple -> faded pink (any theme)
     int     menuFontSize = 11;
     QString searchFontFamily = QStringLiteral("Monospace");   // bottom search-results bar
     int     searchFontSize   = 10;

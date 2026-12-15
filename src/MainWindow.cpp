@@ -47,11 +47,15 @@ MainWindow::MainWindow(const QString &initialFile)
     edit->addAction(tr("Copy"),       QKeySequence::Copy,      this, [this]{ if (m_ed) sci(SCI_COPY); });
     edit->addAction(tr("Paste"),      QKeySequence::Paste,     this, [this]{ if (m_ed) sci(SCI_PASTE); });
     edit->addAction(tr("Select All"), QKeySequence::SelectAll, this, [this]{ if (m_ed) sci(SCI_SELECTALL); });
-    edit->addAction(tr("Find..."),        QKeySequence::Find,         this, &MainWindow::showFind);
-    edit->addAction(tr("Find Next"),      QKeySequence::FindNext,     this, [this]{ findStep(true); });
-    edit->addAction(tr("Find Previous"),  QKeySequence::FindPrevious, this, [this]{ findStep(false); });
-    edit->addAction(tr("Replace..."),     QKeySequence(Qt::CTRL | Qt::Key_H), this, &MainWindow::showReplace);
+    edit->addAction(tr("Delete Word Before Cursor"), QKeySequence(Qt::CTRL | Qt::Key_K), this,
+                    [this]{ if (m_ed) sci(SCI_DELWORDLEFT); });
     edit->addAction(tr("Preferences..."), QKeySequence::Preferences, this, &MainWindow::preferences);
+
+    QMenu *search = menuBar()->addMenu(tr("Search"));
+    search->addAction(tr("Find..."),        QKeySequence::Find,         this, &MainWindow::showFind);
+    search->addAction(tr("Find Next"),      QKeySequence::FindNext,     this, [this]{ findStep(true); });
+    search->addAction(tr("Find Previous"),  QKeySequence::FindPrevious, this, [this]{ findStep(false); });
+    search->addAction(tr("Replace..."),     QKeySequence(Qt::CTRL | Qt::Key_H), this, &MainWindow::showReplace);
 
     m_split = new QSplitter(Qt::Vertical, this);   // cheap; the editor and results bar are added later
     m_split->setChildrenCollapsible(false);
@@ -117,6 +121,7 @@ void MainWindow::applyTheme()
     // Without this, Qt falls back to the OS light palette for the bar /
     // dialogs and you get the bright white strips around a dark editor.
     m_theme = Theme::load(m_cfg.theme);
+    if (m_cfg.hotSwap) m_theme.hotSwapGreenPurple();
     QPalette pal;
     pal.setColor(QPalette::Window, m_theme.window);
     pal.setColor(QPalette::WindowText, m_theme.windowText);

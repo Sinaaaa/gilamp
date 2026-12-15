@@ -32,6 +32,12 @@ struct Theme {
     // Font style per category: Languages::FsBold | Languages::FsItalic
     int fontStyle[Languages::CatCount] = {};
 
+    // Hue-based "hot swap", applied at runtime on top of ANY theme (built-in, edited or future):
+    // every syntax colour that is mostly green becomes the theme's own orange (slightly golden so
+    // strings stay distinguishable from numbers), every mostly-purple one becomes a faded pink of
+    // the same lightness. Theme files on disk are never touched.
+    void hotSwapGreenPurple();
+
     static QString dir();                 // <config>/Gilamp/themes/
     static QStringList builtinNames();    // Tokyo Night (Storm/Night/Light), Catppuccin (4)
     static QStringList names();           // files on disk, or builtins if folder missing
