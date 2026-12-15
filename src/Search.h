@@ -40,12 +40,16 @@ public:
         auto *close = new QPushButton(tr("Close"), this);
         auto *prev  = new QPushButton(tr("Previous"), this);
         auto *next  = new QPushButton(tr("Next"), this);
+        auto *sel   = new QPushButton(tr("In Selection"), this);
         auto *all   = new QPushButton(tr("In Document"), this);
-        for (auto *b : { close, prev, next }) b->setAutoDefault(false);
+        for (auto *b : { close, prev, next, sel }) b->setAutoDefault(false);
         all->setDefault(true);                       // Enter -> In Document
         connect(close, &QPushButton::clicked, this, &QDialog::hide);
         connect(prev,  &QPushButton::clicked, this, [this]{ if (!m_edit->text().isEmpty()) emit findPrevious(); });
         connect(next,  &QPushButton::clicked, this, [this]{ if (!m_edit->text().isEmpty()) emit findNext(); });
+        // Unlike In Document, the dialog is NOT hidden here: MainWindow hides it once it knows there is a
+        // selection (with nothing selected it beeps and the dialog stays open).
+        connect(sel,   &QPushButton::clicked, this, [this]{ if (!m_edit->text().isEmpty()) emit findInSelection(); });
         connect(all,   &QPushButton::clicked, this, [this]{
             if (m_edit->text().isEmpty()) return;
             hide();
@@ -55,7 +59,7 @@ public:
         auto *buttons = new QHBoxLayout;
         buttons->setSpacing(4);
         buttons->addStretch();
-        for (auto *b : { close, prev, next, all }) buttons->addWidget(b);
+        for (auto *b : { close, prev, next, sel, all }) buttons->addWidget(b);
 
         auto *grid = new QGridLayout;
         grid->setHorizontalSpacing(16); grid->setVerticalSpacing(2);
@@ -90,6 +94,7 @@ public:
 signals:
     void findNext();
     void findPrevious();
+    void findInSelection();
     void findInDocument();
 private:
     QLineEdit *m_edit;
@@ -136,14 +141,15 @@ public:
     QSize minimumSizeHint() const override { return QSize(0, 0); }
     void setScrollStyle(const QString &css) { m_list->verticalScrollBar()->setStyleSheet(css); m_list->horizontalScrollBar()->setStyleSheet(css); }
     void setResultFont(const QFont &f) { m_title->setFont(f); m_list->setFont(f); }
-    void setResults(const QString &query, const QVector<SearchHit> &hits, bool truncated, bool badRegex)
+    void setResults(const QString &query, const QVector<SearchHit> &hits, bool truncated, bool badRegex,
+                    const QString &note = QString())   // note: e.g. " (in selection)" appended to the title
     {
         m_list->setUpdatesEnabled(false);
         m_list->clear();
         if (badRegex)         m_title->setText(tr("Invalid regular expression"));
-        else if (hits.isEmpty()) m_title->setText(tr("\"%1\": no matches").arg(query));
+        else if (hits.isEmpty()) m_title->setText(tr("\"%1\": no matches").arg(query) + note);
         else m_title->setText(tr("\"%1\": %2 lines%3").arg(query).arg(hits.size())
-                                  .arg(truncated ? tr(" (list truncated)") : QString()));
+                                  .arg(truncated ? tr(" (list truncated)") : QString()) + note);
         const int width = hits.isEmpty() ? 1 : QString::number(hits.last().line + 1).size();
         for (const SearchHit &h : hits) {
             auto *it = new QListWidgetItem(QString::number(h.line + 1).rightJustified(width) + QStringLiteral(": ") + h.text);

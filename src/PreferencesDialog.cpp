@@ -1,5 +1,8 @@
 #include "PreferencesDialog.h"
+#include <QAbstractSpinBox>
 #include <QDialogButtonBox>
+#include <QPushButton>
+#include <QWheelEvent>
 #include <QFontComboBox>
 #include <QFormLayout>
 #include <QLabel>
@@ -47,7 +50,10 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     scrollForm->addRow(tr("Rubberband scrolling speed:"), m_rbSpeed);
     scrollForm->addRow(tr("Rubberband S. speed multiplier:"), m_rbMult);
     auto *themeForm = new QFormLayout; themeForm->addRow(tr("Theme:"), m_theme);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    // Hand-made buttons: setting standard buttons pulls the style's green-arrow / red-cross icons.
+    auto *buttons = new QDialogButtonBox(this);
+    buttons->addButton(tr("OK"), QDialogButtonBox::AcceptRole);
+    buttons->addButton(tr("Cancel"), QDialogButtonBox::RejectRole);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     auto *content = new QWidget;
@@ -70,6 +76,19 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     auto *outer = new QVBoxLayout(this);
     outer->addWidget(scroll, 1);
     outer->addWidget(buttons);
+
+    // Values change only via keyboard, the little arrows or the popup list: never by the wheel.
+    for (auto *w : findChildren<QAbstractSpinBox *>()) w->installEventFilter(this);
+    for (auto *w : findChildren<QComboBox *>()) w->installEventFilter(this);
+}
+
+bool PreferencesDialog::eventFilter(QObject *o, QEvent *e)
+{
+    if (e->type() == QEvent::Wheel && (qobject_cast<QAbstractSpinBox *>(o) || qobject_cast<QComboBox *>(o))) {
+        e->ignore();      // not for this widget: it propagates up so the scroll area scrolls instead
+        return true;
+    }
+    return QDialog::eventFilter(o, e);
 }
 void PreferencesDialog::apply(Config &cfg) const
 {

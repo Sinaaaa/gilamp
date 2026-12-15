@@ -39,6 +39,7 @@ add_executable(gilamp
   src/main.cpp
   src/MainWindow.cpp src/MainWindow.h
   src/FilePicker.cpp src/FilePicker.h
+  src/FileHistory.cpp src/FileHistory.h
   src/Config.cpp src/Config.h
   src/Languages.cpp src/Languages.h
   src/MarginGrip.h

@@ -5,6 +5,16 @@
 #include <QMainWindow>
 #include "Config.h"
 #include "Theme.h"
+#include "Search.h"   // SearchHit
+#include <QVector>
+
+// One remembered "In Selection" / "In Document" search: the results exactly as they were shown.
+struct SearchHistoryEntry {
+    QString query;
+    bool inSelection = false;
+    QVector<SearchHit> hits;
+    bool truncated = false;
+};
 
 class ScintillaEditBase;
 class MarginGrip;
@@ -13,6 +23,8 @@ class QTimer;
 class QLabel;
 class QFileSystemWatcher;
 class QAction;
+class QMenu;
+class QContextMenuEvent;
 class SearchDialog;
 class ReplaceDialog;
 struct SearchOptions;
@@ -61,6 +73,14 @@ private:
     void showFind();
     void findStep(bool forward);
     void findInDocument();
+    void findInSelection();
+    void searchToResults(bool selectionOnly);
+    void recordSearch(const QString &query, bool inSelection, const QVector<SearchHit> &hits, bool truncated);
+    void fillFileHistory(QMenu *m);
+    void fillSearchHistory(QMenu *m);
+    void showHistoricalSearch(int idx);
+    void openRecent(const QString &path);
+    void showEditorMenu(QContextMenuEvent *ev);
     void selectMatch(intptr_t start, intptr_t end);
     bool findWith(const SearchOptions &o, bool forward);
     void showReplace();
@@ -118,6 +138,9 @@ private:
     QLabel *m_toast = nullptr;         // brief "File Saved" / "Replaced N strings"
     QTimer *m_toastTimer = nullptr;    // NEW: single-shot 500 ms timer, restarted on every showToast()
     QAction *m_saveAct = nullptr;
+    QMenu *m_fileHistMenu = nullptr, *m_searchHistMenu = nullptr;
+    QVector<SearchHistoryEntry> m_searchHistory;   // newest first, RAM only (gone when the process exits)
+    static constexpr int kSearchHistoryMax = 10;
     bool    m_externallyModified = false;
     bool    m_ignoreNextChange = false;
 };

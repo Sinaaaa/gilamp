@@ -31,6 +31,8 @@ class PreferencesDialog : public QDialog {
 public:
     explicit PreferencesDialog(const Config &cfg, QWidget *parent = nullptr);
     void apply(Config &cfg) const;
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override;   // swallows the mouse wheel on spin/combo boxes
 private:
     QFontComboBox *m_font; QSpinBox *m_size;
     QFontComboBox *m_gutterFont; QSpinBox *m_gutterSize; QSpinBox *m_gutterDefaultWidth;

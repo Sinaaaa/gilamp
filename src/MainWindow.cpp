@@ -6,6 +6,10 @@
 #include "MarginGrip.h"
 #include "Search.h"
 #include "FilePicker.h"
+#include "FileHistory.h"
+#include <QContextMenuEvent>
+#include <QFontMetrics>
+#include <QMenu>
 
 #include <QAction>
 #include <QCloseEvent>
@@ -67,6 +71,14 @@ MainWindow::MainWindow(const QString &initialFile)
     search->addAction(tr("Find Previous"),  QKeySequence::FindPrevious, this, [this]{ findStep(false); });
     search->addAction(tr("Replace..."),     QKeySequence(Qt::CTRL | Qt::Key_H), this, &MainWindow::showReplace);
 
+    QMenu *history = menuBar()->addMenu(tr("History"));
+    m_fileHistMenu   = history->addMenu(tr("File History"));
+    m_searchHistMenu = history->addMenu(tr("Search History"));
+    m_fileHistMenu->setToolTipsVisible(true);
+    m_searchHistMenu->setToolTipsVisible(true);
+    // Rebuilt every time the History menu opens (the file list may have been changed by another GiLamp process).
+    connect(history, &QMenu::aboutToShow, this, [this]{ fillFileHistory(m_fileHistMenu); fillSearchHistory(m_searchHistMenu); });
+
     // Central area: banners on top, then the editor/results splitter.
     auto *central = new QWidget(this);
     auto *vlay = new QVBoxLayout(central);
@@ -119,6 +131,7 @@ void MainWindow::initEditor()
     m_split->setStretchFactor(0, 1);
 
     sci(SCI_SETCODEPAGE, SC_CP_UTF8);
+    sci(SCI_USEPOPUP, SC_POPUP_NEVER);   // right-click menu is built in showEditorMenu()
     setupMargins();
     applyStyles();
     updateLineMargin(true);
@@ -322,6 +335,10 @@ void MainWindow::positionGrip()
 
 bool MainWindow::eventFilter(QObject *o, QEvent *e)
 {
+    if (m_ed && e->type() == QEvent::ContextMenu && (o == m_ed || o == m_ed->viewport())) {
+        showEditorMenu(static_cast<QContextMenuEvent *>(e));
+        return true;
+    }
     if (m_ed && (o == m_ed || o == m_ed->viewport()) && e->type() == QEvent::Resize) positionGrip();
     if (m_ed && o == m_ed->viewport()) {
         switch (e->type()) {
@@ -841,6 +858,7 @@ bool MainWindow::openPath(const QString &path)
     setExternallyModified(false);
     watchCurrentPath();
     updateTitle();
+    FileHistory::add(path);
     return true;
 }
 
@@ -899,6 +917,7 @@ bool MainWindow::saveTo(const QString &path)
     watchCurrentPath();
     updateTitle();
     showToast(tr("File Saved"));
+    FileHistory::add(path);
     return true;
 }
 
@@ -971,6 +990,7 @@ void MainWindow::showFind()
         m_findDlg = new SearchDialog(this);
         connect(m_findDlg, &SearchDialog::findNext,       this, [this]{ findStep(true); });
         connect(m_findDlg, &SearchDialog::findPrevious,   this, [this]{ findStep(false); });
+        connect(m_findDlg, &SearchDialog::findInSelection, this, &MainWindow::findInSelection);
         connect(m_findDlg, &SearchDialog::findInDocument, this, &MainWindow::findInDocument);
     }
     QString seed;                                   // prefill with a short single-line selection
@@ -1022,22 +1042,31 @@ bool MainWindow::findWith(const SearchOptions &o, bool forward)
     return true;
 }
 
-void MainWindow::findInDocument()
+void MainWindow::findInDocument()  { searchToResults(false); }
+void MainWindow::findInSelection() { searchToResults(true); }
+
+void MainWindow::searchToResults(bool selectionOnly)
 {
     if (!m_ed || !m_findDlg) return;
     const SearchOptions o = m_findDlg->options();
     if (o.text.isEmpty()) return;
+    intptr_t rangeStart = 0, rangeEnd = sci(SCI_GETLENGTH);
+    if (selectionOnly) {
+        rangeStart = sci(SCI_GETSELECTIONSTART); rangeEnd = sci(SCI_GETSELECTIONEND);
+        if (rangeEnd <= rangeStart) { QApplication::beep(); return; }   // nothing selected: keep the dialog open
+        m_findDlg->hide();                                              // like In Document, the search box closes
+    }
     const QByteArray pat = searchPattern(o);
     sci(SCI_SETSEARCHFLAGS, searchFlags(o));
 
     constexpr int kMaxHits = 20000;
     constexpr int kMaxChars = 300;
-    const intptr_t len = sci(SCI_GETLENGTH), lineCount = sci(SCI_GETLINECOUNT);
+    const intptr_t lineCount = sci(SCI_GETLINECOUNT);
     QVector<SearchHit> hits;
     bool truncated = false, bad = false;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    for (intptr_t pos = 0; pos <= len; ) {
-        sci(SCI_SETTARGETRANGE, pos, len);
+    for (intptr_t pos = rangeStart; pos <= rangeEnd; ) {
+        sci(SCI_SETTARGETRANGE, pos, rangeEnd);
         const intptr_t r = sci(SCI_SEARCHINTARGET, uintptr_t(pat.size()), reinterpret_cast<intptr_t>(pat.constData()));
         if (r == -2) { bad = true; break; }
         if (r < 0) break;
@@ -1059,8 +1088,9 @@ void MainWindow::findInDocument()
     }
     QApplication::restoreOverrideCursor();
 
+    if (!bad) recordSearch(o.text, selectionOnly, hits, truncated);
     ensureResults();
-    m_results->setResults(o.text, hits, truncated, bad);
+    m_results->setResults(o.text, hits, truncated, bad, selectionOnly ? tr(" (in selection)") : QString());
     showResultsBar(m_cfg.searchHeightPct, true);             // % of the window, unless already open
 }
 
@@ -1086,9 +1116,10 @@ void MainWindow::ensureResults()
     m_split->setStretchFactor(1, 0);
     connect(m_results, &SearchResultsPanel::closeRequested, this, [this]{ hideResults(); if (m_ed) m_ed->setFocus(); });
     connect(m_results, &SearchResultsPanel::resultChosen, this, [this](int line, int col, int n){
-        if (!m_ed || line >= sci(SCI_GETLINECOUNT)) return;
-        const intptr_t s = std::min<intptr_t>(sci(SCI_POSITIONFROMLINE, line) + col, sci(SCI_GETLENGTH));
-        selectMatch(s, std::min<intptr_t>(s + n, sci(SCI_GETLENGTH)));
+        if (!m_ed || line >= sci(SCI_GETLINECOUNT)) return;   // that line no longer exists: do nothing
+        const intptr_t ls = sci(SCI_POSITIONFROMLINE, line), le = sci(SCI_GETLINEENDPOSITION, line);
+        const intptr_t s = std::min<intptr_t>(ls + col, le);   // clamp: old history entries may point past the edited line
+        selectMatch(s, std::min<intptr_t>(s + n, le));
         m_ed->setFocus();
     });
     applySearchFont();
@@ -1202,4 +1233,125 @@ void MainWindow::replaceAll(bool selectionOnly)
         showToast(count == 1 ? tr("Replaced 1 String") : tr("Replaced %1 Strings").arg(count));
     }
     if (m_ed) m_ed->setFocus();
+}
+
+// ---------------------------------------------------------------- right-click menu
+// Only items that apply right now are shown (Scintilla's own popup shows them greyed out).
+void MainWindow::showEditorMenu(QContextMenuEvent *ev)
+{
+    if (!m_ed) return;
+    QPoint global = ev->globalPos();
+    if (ev->reason() == QContextMenuEvent::Keyboard) {                // menu key: anchor at the caret
+        const intptr_t caret = sci(SCI_GETCURRENTPOS);
+        const QPoint p(int(sci(SCI_POINTXFROMPOSITION, 0, caret)),
+                       int(sci(SCI_POINTYFROMPOSITION, 0, caret)) + int(sci(SCI_TEXTHEIGHT, sci(SCI_LINEFROMPOSITION, caret))));
+        global = m_ed->viewport()->mapToGlobal(p);
+    } else {                                                          // like Scintilla: a click outside the selection moves the caret there
+        const QPoint vp = m_ed->viewport()->mapFromGlobal(global);
+        const intptr_t pos = sci(SCI_POSITIONFROMPOINT, vp.x(), vp.y());
+        const intptr_t a = sci(SCI_GETSELECTIONSTART), b = sci(SCI_GETSELECTIONEND);
+        if (a == b || pos < a || pos > b) sci(SCI_SETEMPTYSELECTION, pos);
+    }
+
+    const bool readOnly = sci(SCI_GETREADONLY) != 0;
+    const bool hasSel = sci(SCI_GETSELECTIONEND) > sci(SCI_GETSELECTIONSTART);
+
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setFont(menuBar()->font());
+    menu->setStyleSheet(menuBar()->styleSheet());                      // same look as the top menus
+    menu->setAutoFillBackground(true);
+
+    bool needSep = false;
+    const auto startGroup = [&]{ if (!menu->isEmpty()) needSep = true; };
+    const auto add = [&](const QString &text, unsigned msg){
+        if (needSep) { menu->addSeparator(); needSep = false; }
+        QAction *act = menu->addAction(text);
+        connect(act, &QAction::triggered, this, [this, msg]{ sci(msg); });
+    };
+    if (sci(SCI_CANUNDO)) add(tr("Undo"), SCI_UNDO);
+    if (sci(SCI_CANREDO)) add(tr("Redo"), SCI_REDO);
+    startGroup();
+    if (hasSel && !readOnly) add(tr("Cut"), SCI_CUT);
+    if (hasSel)              add(tr("Copy"), SCI_COPY);
+    if (sci(SCI_CANPASTE))   add(tr("Paste"), SCI_PASTE);
+    if (hasSel && !readOnly) add(tr("Delete"), SCI_CLEAR);
+    startGroup();
+    if (sci(SCI_GETLENGTH) > 0) add(tr("Select All"), SCI_SELECTALL);
+
+    if (menu->isEmpty()) { delete menu; return; }
+    menu->popup(global);
+}
+
+// ---------------------------------------------------------------- History menu
+void MainWindow::fillFileHistory(QMenu *m)
+{
+    m->clear();
+    const QStringList files = FileHistory::load();
+    if (files.isEmpty()) { m->addAction(tr("(empty)"))->setEnabled(false); return; }
+    const QFontMetrics fm(m->font());
+    const QString home = QDir::homePath();
+    for (const QString &p : files) {
+        QString shown = p.startsWith(home + QLatin1Char('/')) ? QStringLiteral("~") + p.mid(home.size()) : p;
+        shown = fm.elidedText(shown, Qt::ElideMiddle, 480);
+        shown.replace(QLatin1Char('&'), QStringLiteral("&&"));        // '&' would otherwise become a mnemonic
+        QAction *act = m->addAction(shown);
+        act->setToolTip(p);
+        connect(act, &QAction::triggered, this, [this, p]{ openRecent(p); });
+    }
+}
+
+void MainWindow::openRecent(const QString &path)
+{
+    if (!m_ed) return;
+    promptMaybeSave([this, path](bool ok){
+        if (!ok) return;
+        if (!QFileInfo::exists(path)) {
+            FileHistory::remove(path);
+            showCritical(this, tr("GiLamp"), tr("%1 no longer exists.").arg(path));
+            return;
+        }
+        openPath(path);
+    });
+}
+
+void MainWindow::recordSearch(const QString &query, bool inSelection, const QVector<SearchHit> &hits, bool truncated)
+{
+    for (int i = 0; i < m_searchHistory.size(); ++i)                   // same search again: refresh and move to the top
+        if (m_searchHistory.at(i).query == query && m_searchHistory.at(i).inSelection == inSelection) {
+            m_searchHistory.removeAt(i);
+            break;
+        }
+    SearchHistoryEntry e;
+    e.query = query; e.inSelection = inSelection; e.hits = hits; e.truncated = truncated;
+    m_searchHistory.prepend(e);
+    while (m_searchHistory.size() > kSearchHistoryMax) m_searchHistory.removeLast();
+}
+
+void MainWindow::fillSearchHistory(QMenu *m)
+{
+    m->clear();
+    if (m_searchHistory.isEmpty()) { m->addAction(tr("(empty)"))->setEnabled(false); return; }
+    for (int i = 0; i < m_searchHistory.size(); ++i) {
+        const SearchHistoryEntry &h = m_searchHistory.at(i);
+        QString shown = h.query.left(15);
+        if (!shown.isEmpty() && shown.back().isHighSurrogate()) shown.chop(1);   // never split a surrogate pair
+        if (h.query.size() > 15) shown += QChar(0x2026);
+        shown.replace(QLatin1Char('\n'), QLatin1Char(' ')).replace(QLatin1Char('\t'), QLatin1Char(' '));
+        shown.replace(QLatin1Char('&'), QStringLiteral("&&"));
+        QAction *act = m->addAction(shown);
+        act->setToolTip(tr("%1\n%2, %3 lines").arg(h.query, h.inSelection ? tr("In Selection") : tr("In Document")).arg(h.hits.size()));
+        connect(act, &QAction::triggered, this, [this, i]{ showHistoricalSearch(i); });
+    }
+}
+
+// Shows the remembered results as they were: no new search is run.
+void MainWindow::showHistoricalSearch(int idx)
+{
+    if (idx < 0 || idx >= m_searchHistory.size()) return;
+    const SearchHistoryEntry h = m_searchHistory.at(idx);
+    ensureResults();
+    m_results->setResults(h.query, h.hits, h.truncated, false,
+                          h.inSelection ? tr(" (in selection, history)") : tr(" (history)"));
+    showResultsBar(m_cfg.searchHeightPct, true);
 }
