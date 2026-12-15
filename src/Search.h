@@ -8,6 +8,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QVector>
@@ -133,6 +134,7 @@ public:
     }
     // No minimum height: the splitter handle can squeeze the bar down to a sliver.
     QSize minimumSizeHint() const override { return QSize(0, 0); }
+    void setScrollStyle(const QString &css) { m_list->verticalScrollBar()->setStyleSheet(css); m_list->horizontalScrollBar()->setStyleSheet(css); }
     void setResultFont(const QFont &f) { m_title->setFont(f); m_list->setFont(f); }
     void setResults(const QString &query, const QVector<SearchHit> &hits, bool truncated, bool badRegex)
     {

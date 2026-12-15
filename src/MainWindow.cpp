@@ -15,6 +15,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPalette>
+#include <QScrollBar>
 #include <QSplitter>
 #include <QSaveFile>
 #include <QCursor>
@@ -344,6 +345,22 @@ void MainWindow::rubberTick()
 static intptr_t bgr(const QColor &c) { return c.red() | (c.green() << 8) | (c.blue() << 16); }
 static intptr_t bgr(unsigned rgb)     { return ((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16); }
 
+// Slim, flat scrollbars (Geany-like): no arrow buttons, no outline, a rounded handle coloured from
+// the theme (mid, brighter on hover/drag) on a track that matches the editor background.
+// Set on the scrollbar widgets themselves, so nothing else in the window is affected.
+static QString scrollbarCss(const Theme &t)
+{
+    return QStringLiteral(
+        "QScrollBar:vertical { background: %1; width: 10px; margin: 0; border: none; }"
+        "QScrollBar:horizontal { background: %1; height: 10px; margin: 0; border: none; }"
+        "QScrollBar::handle:vertical { background: %2; border: none; border-radius: 4px; min-height: 28px; margin: 1px; }"
+        "QScrollBar::handle:horizontal { background: %2; border: none; border-radius: 4px; min-width: 28px; margin: 1px; }"
+        "QScrollBar::handle:hover, QScrollBar::handle:pressed { background: %3; }"
+        "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }"
+        "QScrollBar::add-page, QScrollBar::sub-page { background: none; }")
+        .arg(t.editorBackground.name(), t.mid.name(), t.midlight.name());
+}
+
 void MainWindow::applyStyles()
 {
     if (!m_ed) return;
@@ -414,6 +431,10 @@ void MainWindow::applyStyles()
             sci(SCI_STYLESETITALIC, sm.style, (fs & Languages::FsItalic) ? 1 : 0);
         }
     }
+    const QString sbCss = scrollbarCss(m_theme);
+    m_ed->verticalScrollBar()->setStyleSheet(sbCss);
+    m_ed->horizontalScrollBar()->setStyleSheet(sbCss);
+    if (m_results) m_results->setScrollStyle(sbCss);
     updateLineMargin(true);   // font metrics changed
 }
 
@@ -769,6 +790,7 @@ void MainWindow::ensureResults()
         m_ed->setFocus();
     });
     applySearchFont();
+    m_results->setScrollStyle(scrollbarCss(m_theme));
 }
 
 void MainWindow::showResultsBar(int percent, bool onlyIfHidden)
