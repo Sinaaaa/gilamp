@@ -460,6 +460,7 @@ void MainWindow::applyStyles()
     m_ed->verticalScrollBar()->setStyleSheet(sbCss);
     m_ed->horizontalScrollBar()->setStyleSheet(scrollbarCss(m_theme, m_hInset));
     if (m_results) m_results->setScrollStyle(sbCss);
+    if (m_grip) m_grip->setBadgeColors(m_theme.mid, m_theme.midlight);   // same colours as the scrollbar handles
     updateLineMargin(true);   // font metrics changed
 }
 
