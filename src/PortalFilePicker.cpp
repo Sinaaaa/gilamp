@@ -59,7 +59,7 @@ void PortalFilePicker::openFile(const QString &title, const QString &startDir)
 
     QVariantMap opts;
     opts.insert(QStringLiteral("handle_token"), token);
-    opts.insert(QStringLiteral("modal"), false);
+    opts.insert(QStringLiteral("modal"), true);
     if (!startDir.isEmpty())
         opts.insert(QStringLiteral("current_folder"), QByteArray(startDir.toUtf8()).append('\0'));   // type "ay"
 
