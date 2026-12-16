@@ -47,6 +47,8 @@ struct Lang {
     const StyleMap *styles;
     int nStyles;
     const char *props = nullptr;   // extra lexer properties: "key=value;key=value"
+    int  tabWidth = 4;             // columns per indent step / tab stop (also the indentation-guide spacing)
+    bool useTabs = false;          // false: Tab key inserts spaces; true: it inserts a real tab (Makefile, Go)
 };
 
 // nullptr = plain text

@@ -30,6 +30,10 @@ static const StyleMap kPython[] = {
     {SCE_P_STRINGEOL, Error}, {SCE_P_WORD, Keyword}, {SCE_P_WORD2, Builtin}, {SCE_P_IDENTIFIER, Default},
     {SCE_P_CLASSNAME, Type}, {SCE_P_DEFNAME, Function}, {SCE_P_DECORATOR, Function}, {SCE_P_OPERATOR, Operator},
 };
+static const StyleMap kMake[] = {
+    {SCE_MAKE_COMMENT, Comment}, {SCE_MAKE_PREPROCESSOR, Preproc}, {SCE_MAKE_IDENTIFIER, Property},
+    {SCE_MAKE_OPERATOR, Operator}, {SCE_MAKE_TARGET, Function}, {SCE_MAKE_IDEOL, Error},
+};
 static const StyleMap kBash[] = {
     {SCE_SH_ERROR, Error}, {SCE_SH_COMMENTLINE, Comment}, {SCE_SH_NUMBER, Number}, {SCE_SH_WORD, Keyword},
     {SCE_SH_STRING, String}, {SCE_SH_CHARACTER, String}, {SCE_SH_OPERATOR, Operator},
@@ -214,10 +218,19 @@ static const char *kPyBuiltins =
     "abs all any bool bytes dict enumerate filter float format frozenset getattr hasattr input int "
     "isinstance iter len list map max min next object open print range repr reversed round set "
     "setattr sorted str sum super tuple type zip self cls";
-static const char *kBashKw =
-    "if then else elif fi case esac for select while until do done in function time coproc "
-    "break continue return exit export local readonly declare unset shift source alias eval exec "
-    "cd echo printf read set test trap true false";
+#define BASH_KEYWORDS \
+    "if then else elif fi case esac for select while until do done in function time coproc " \
+    "break continue return exit export local readonly declare unset shift source alias eval exec " \
+    "cd echo printf read set test trap true false"
+static const char *kBashKw = BASH_KEYWORDS;
+// Arch PKGBUILD (a bash script): the variables and functions makepkg looks for are coloured as keywords too
+static const char *kPkgbuildKw = BASH_KEYWORDS
+    " pkgname pkgbase pkgver pkgrel epoch pkgdesc arch url license groups depends makedepends checkdepends"
+    " optdepends provides conflicts replaces backup options install changelog source noextract validpgpkeys"
+    " md5sums sha1sums sha224sums sha256sums sha384sums sha512sums b2sums"
+    " prepare build check package pkgdir srcdir";
+// Makefile directives (lexer word set 0): coloured as preprocessor when they start a line
+static const char *kMakeDirectives = "include sinclude ifeq ifneq ifdef ifndef else endif define endef export unexport override vpath undefine";
 static const char *kRustKw =
     "as async await break const continue crate dyn else enum extern fn for if impl in let loop "
     "match mod move mut pub ref return static struct super trait type unsafe use where while";
@@ -323,7 +336,7 @@ static const Lang kLangs[] = {
     {"JavaScript","js mjs cjs ts jsx tsx java cs",        "cpp",    {kJsKw, kJsTypes, nullptr, kJsConsts}, kCpp, N(kCpp)},
     {"QML",       "qml",                                    "cpp",    {kQmlKw, kQmlTypes, nullptr, kQmlConsts}, kCpp, N(kCpp)},
     {"Lua",       "lua",                                    "lua",    {kLuaKw, kLuaBuiltins, kLuaLibs, kLuaConsts, kLuaSelf}, kLua, N(kLua)},
-    {"Go",        "go",                                     "cpp",    {kGoKw, kGoTypes, nullptr, kGoConsts}, kCpp, N(kCpp)},
+    {"Go",        "go",                                     "cpp",    {kGoKw, kGoTypes, nullptr, kGoConsts}, kCpp, N(kCpp), nullptr, 4, true},   // gofmt uses tabs
     {"Swift",     "swift",                                  "cpp",    {kSwiftKw, nullptr, nullptr}, kCpp, N(kCpp)},
     {"Kotlin",    "kt kts",                                 "cpp",    {kKotlinKw, nullptr, nullptr},kCpp, N(kCpp)},
     {"Dart",      "dart",                                   "cpp",    {kDartKw, nullptr, nullptr},  kCpp, N(kCpp)},
@@ -343,8 +356,10 @@ static const Lang kLangs[] = {
     {"Diff",      "diff patch",                             "diff",   {nullptr, nullptr, nullptr},  kDiff, N(kDiff)},
     {"Python",    "py pyw",                               "python", {kPyKw, kPyBuiltins, nullptr},kPython, N(kPython)},
     {"Shell",     "sh bash zsh profile bashrc zshrc",     "bash",   {kBashKw, nullptr, nullptr},  kBash, N(kBash)},
+    {"PKGBUILD",  "pkgbuild",                             "bash",   {kPkgbuildKw, nullptr, nullptr}, kBash, N(kBash)},
     {"Rust",      "rs",                                   "rust",   {kRustKw, kRustTypes, nullptr, kRustConsts, kRustSelf}, kRust, N(kRust)},
     {"JSON",      "json jsonc",                           "json",   {kJsonKw, nullptr, nullptr},  kJson, N(kJson)},
+    {"Makefile",  "makefile gnumakefile mk mak",          "makefile", {kMakeDirectives, nullptr, nullptr}, kMake, N(kMake), nullptr, 4, true},   // recipes REQUIRE a real tab
     {"CMake",     "cmake cmakelists.txt",                 "cmake",  {kCMakeCmds, kCMakeParams, nullptr}, kCMake, N(kCMake)},
     {"Config",    "conf ini cfg properties desktop service", "props", {nullptr, nullptr, nullptr}, kProps, N(kProps)},
     {"YAML",      "yml yaml",                             "yaml",   {kYamlKw, nullptr, nullptr},  kYaml, N(kYaml)},

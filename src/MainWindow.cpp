@@ -67,7 +67,7 @@ MainWindow::MainWindow(const QString &initialFile)
 
     QMenu *view = menuBar()->addMenu(tr("View"));
     m_wrapAct = view->addAction(QString());
-    connect(m_wrapAct, &QAction::triggered, this, [this]{ m_wrap = !m_wrap; applyView(); });
+    connect(m_wrapAct, &QAction::triggered, this, [this]{ m_wrap = !m_wrap; m_wrapUserSet = true; applyView(); });
     m_guideAct = view->addAction(QString());
     connect(m_guideAct, &QAction::triggered, this, [this]{ m_guides = !m_guides; applyView(); });
     applyView();    // sets the two menu texts (no editor yet: nothing else happens)
@@ -139,6 +139,13 @@ void MainWindow::initEditor()
 
     sci(SCI_SETCODEPAGE, SC_CP_UTF8);
     sci(SCI_USEPOPUP, SC_POPUP_NEVER);   // right-click menu is built in showEditorMenu()
+    // Tab key inserts SPACES up to the next indent stop (the indentation guides), never a tab character,
+    // so Python never sees mixed tabs and spaces. Stops every 4 columns: 4, 8, 12, ... for deeper nesting.
+    sci(SCI_SETUSETABS, 0);
+    sci(SCI_SETTABWIDTH, 4);
+    sci(SCI_SETINDENT, 0);               // 0 = indent step equals the tab width
+    sci(SCI_SETTABINDENTS, 1);           // Tab inside leading whitespace jumps to the next stop
+    sci(SCI_SETBACKSPACEUNINDENTS, 1);   // Backspace in leading whitespace removes a whole stop, not one space
     setupMargins();
     applyStyles();
     updateLineMargin(true);
@@ -532,6 +539,9 @@ void MainWindow::applyStyles()
 void MainWindow::applyLexer()
 {
     if (!m_ed) return;
+    // Per-language indentation (Languages.h: tabWidth / useTabs); plain text and unknown files get 4 spaces.
+    sci(SCI_SETUSETABS, (m_lang && m_lang->useTabs) ? 1 : 0);
+    sci(SCI_SETTABWIDTH, m_lang ? m_lang->tabWidth : 4);
     sci(SCI_CLEARDOCUMENTSTYLE);                       // drop stale style bytes from a previous language
     const char *name = m_lang ? m_lang->lexer : "null";
     Scintilla::ILexer5 *lx = CreateLexer(name);       // static Lexilla, cheap; only called on demand
@@ -555,6 +565,11 @@ void MainWindow::applyLexer()
     static const char *const kProps[][2] = {{"fold", "1"}, {"fold.compact", "0"}, {"fold.comment", "1"}, {"fold.html", "1"}};
     for (const auto &kv : kProps)
         sci(SCI_SETPROPERTY, reinterpret_cast<uintptr_t>(kv[0]), reinterpret_cast<intptr_t>(kv[1]));
+    // SCI_CLEARDOCUMENTSTYLE above marks the whole document as "already styled". Scintilla only restyles when the
+    // lexer reports a changed word list / property, which lexers without keywords or options (Makefile, Diff, ...)
+    // never do, so they stayed uncoloured until the first edit. Rewind the styled position so the next paint lexes
+    // from the top (lazily: only up to what is visible).
+    sci(SCI_STARTSTYLING, 0, 0);
     updateLineMargin(true);                            // fold strip only when there is something to fold
 }
 
@@ -809,7 +824,9 @@ void MainWindow::doNewFile()
     sci(SCI_SETSAVEPOINT);
     m_path.clear();
     hideResults();
+    applyWrapDefault(QString());
     setLanguageFor(QString());
+    applyView();
     setExternallyModified(false);
     watchCurrentPath();
     updateLineMargin();
@@ -866,7 +883,9 @@ bool MainWindow::openPath(const QString &path)
     sci(SCI_GOTOPOS, 0);
     m_path = path;
     hideResults();
+    applyWrapDefault(path);
     setLanguageFor(path, data.size());
+    applyView();                       // wrap state (setLanguageFor only re-applies it when the language changed)
     updateLineMargin();
     setExternallyModified(false);
     watchCurrentPath();
@@ -1384,4 +1403,15 @@ void MainWindow::applyView()
     if (!m_ed) return;
     sci(SCI_SETWRAPMODE, m_wrap ? SC_WRAP_WORD : SC_WRAP_NONE);
     sci(SCI_SETINDENTATIONGUIDES, m_guides ? SC_IV_LOOKFORWARD : SC_IV_NONE);   // every language, plain text included
+}
+
+// Wrapping default: ON for plain .txt documents, OFF for everything else (code, new documents).
+// A .txt that is really a source file (CMakeLists.txt) has a language and stays unwrapped.
+// Once the View menu has been used, the user's choice wins for the rest of the session.
+void MainWindow::applyWrapDefault(const QString &path)
+{
+    if (m_wrapUserSet) return;
+    m_wrap = !path.isEmpty()
+          && QFileInfo(path).suffix().compare(QLatin1String("txt"), Qt::CaseInsensitive) == 0
+          && Languages::forFile(path) == nullptr;
 }
