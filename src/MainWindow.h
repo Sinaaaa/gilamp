@@ -131,9 +131,9 @@ private:
     QLabel *m_toast = nullptr;         // brief "File Saved" / "Replaced N strings"
     QTimer *m_toastTimer = nullptr;    // NEW: single-shot 500 ms timer, restarted on every showToast()
     QAction *m_saveAct = nullptr;
-    QAction *m_wrapAct = nullptr, *m_pyGuideAct = nullptr;   // View menu: the text carries the state (◇ off / ◆ on)
+    QAction *m_wrapAct = nullptr, *m_guideAct = nullptr;   // View menu: the text carries the state (◇ off / ◆ on)
     bool    m_wrap = false;          // not saved: off again on every start
-    bool    m_pyGuides = true;       // not saved: on again on every start
+    bool    m_guides = true;       // not saved: on again on every start
     QMenu *m_fileHistMenu = nullptr, *m_searchHistMenu = nullptr;
     bool    m_externallyModified = false;
     bool    m_ignoreNextChange = false;

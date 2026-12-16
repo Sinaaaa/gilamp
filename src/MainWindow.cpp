@@ -10,7 +10,6 @@
 #include <QContextMenuEvent>
 #include <QFontMetrics>
 #include <QMenu>
-#include <cstring>
 
 #include <QAction>
 #include <QCloseEvent>
@@ -69,8 +68,8 @@ MainWindow::MainWindow(const QString &initialFile)
     QMenu *view = menuBar()->addMenu(tr("View"));
     m_wrapAct = view->addAction(QString());
     connect(m_wrapAct, &QAction::triggered, this, [this]{ m_wrap = !m_wrap; applyView(); });
-    m_pyGuideAct = view->addAction(QString());
-    connect(m_pyGuideAct, &QAction::triggered, this, [this]{ m_pyGuides = !m_pyGuides; applyView(); });
+    m_guideAct = view->addAction(QString());
+    connect(m_guideAct, &QAction::triggered, this, [this]{ m_guides = !m_guides; applyView(); });
     applyView();    // sets the two menu texts (no editor yet: nothing else happens)
 
     QMenu *search = menuBar()->addMenu(tr("Search"));
@@ -1376,14 +1375,13 @@ void MainWindow::showHistoricalSearch(const QString &query, bool inSelection, co
 }
 
 // View menu: the state lives in two bools and is shown by swapping the label text (U+25C7 off / U+25C6 on).
-// Nothing here is saved: wrapping is off and Python guides are on at every start.
+// Nothing here is saved: wrapping is off and indentation guides are on at every start.
 void MainWindow::applyView()
 {
     const auto mark = [](bool on){ return QString(QChar(on ? 0x25C6 : 0x25C7)); };
     if (m_wrapAct)    m_wrapAct->setText(tr("Line Wrapping %1").arg(mark(m_wrap)));
-    if (m_pyGuideAct) m_pyGuideAct->setText(tr("Py Indentation Guides %1").arg(mark(m_pyGuides)));
+    if (m_guideAct) m_guideAct->setText(tr("Indentation Guides %1").arg(mark(m_guides)));
     if (!m_ed) return;
     sci(SCI_SETWRAPMODE, m_wrap ? SC_WRAP_WORD : SC_WRAP_NONE);
-    const bool python = m_lang && std::strcmp(m_lang->lexer, "python") == 0;
-    sci(SCI_SETINDENTATIONGUIDES, (m_pyGuides && python) ? SC_IV_LOOKFORWARD : SC_IV_NONE);
+    sci(SCI_SETINDENTATIONGUIDES, m_guides ? SC_IV_LOOKFORWARD : SC_IV_NONE);   // every language, plain text included
 }
