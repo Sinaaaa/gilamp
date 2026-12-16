@@ -72,8 +72,8 @@ MainWindow::MainWindow(const QString &initialFile)
     search->addAction(tr("Replace..."),     QKeySequence(Qt::CTRL | Qt::Key_H), this, &MainWindow::showReplace);
 
     QMenu *history = menuBar()->addMenu(tr("History"));
-    m_fileHistMenu   = history->addMenu(tr("File History"));
-    m_searchHistMenu = history->addMenu(tr("Search History"));
+    m_fileHistMenu   = history->addMenu(tr("File History >"));
+    m_searchHistMenu = history->addMenu(tr("Search History >"));
     m_fileHistMenu->setToolTipsVisible(true);
     m_searchHistMenu->setToolTipsVisible(true);
     // Rebuilt every time the History menu opens (the file list may have been changed by another GiLamp process).
@@ -231,6 +231,7 @@ void MainWindow::applyMenuFont()
         "QMenu::item:selected { background: %3; color: %4; }"
         "QMenu::icon { width: 0px; height: 0px; }"
         "QMenu::indicator { width: 0px; height: 0px; left: 0px; }"
+        "QMenu::right-arrow { image: none; width: 0px; height: 0px; }"     // submenu entries carry a literal '>' in their text instead
         "QMenu::separator { height: 0px; margin: 0px; background: transparent; }")
         .arg(m_theme.window.name(), m_theme.windowText.name(), m_theme.highlight.name(),
              m_theme.highlightedText.name(), m_theme.mid.name(),
@@ -1317,39 +1318,35 @@ void MainWindow::openRecent(const QString &path)
 
 void MainWindow::recordSearch(const QString &query, bool inSelection, const QVector<SearchHit> &hits, bool truncated)
 {
-    for (int i = 0; i < m_searchHistory.size(); ++i)                   // same search again: refresh and move to the top
-        if (m_searchHistory.at(i).query == query && m_searchHistory.at(i).inSelection == inSelection) {
-            m_searchHistory.removeAt(i);
-            break;
-        }
     SearchHistoryEntry e;
     e.query = query; e.inSelection = inSelection; e.hits = hits; e.truncated = truncated;
-    m_searchHistory.prepend(e);
-    while (m_searchHistory.size() > kSearchHistoryMax) m_searchHistory.removeLast();
+    SearchHistory::add(e);                                             // tmpfs, shared with other GiLamp processes
 }
 
 void MainWindow::fillSearchHistory(QMenu *m)
 {
     m->clear();
-    if (m_searchHistory.isEmpty()) { m->addAction(tr("(empty)"))->setEnabled(false); return; }
-    for (int i = 0; i < m_searchHistory.size(); ++i) {
-        const SearchHistoryEntry &h = m_searchHistory.at(i);
+    const QVector<SearchHistoryItem> items = SearchHistory::list();
+    if (items.isEmpty()) { m->addAction(tr("(empty)"))->setEnabled(false); return; }
+    for (const SearchHistoryItem &h : items) {
         QString shown = h.query.left(15);
         if (!shown.isEmpty() && shown.back().isHighSurrogate()) shown.chop(1);   // never split a surrogate pair
         if (h.query.size() > 15) shown += QChar(0x2026);
         shown.replace(QLatin1Char('\n'), QLatin1Char(' ')).replace(QLatin1Char('\t'), QLatin1Char(' '));
         shown.replace(QLatin1Char('&'), QStringLiteral("&&"));
         QAction *act = m->addAction(shown);
-        act->setToolTip(tr("%1\n%2, %3 lines").arg(h.query, h.inSelection ? tr("In Selection") : tr("In Document")).arg(h.hits.size()));
-        connect(act, &QAction::triggered, this, [this, i]{ showHistoricalSearch(i); });
+        act->setToolTip(tr("%1\n%2, %3 lines").arg(h.query, h.inSelection ? tr("In Selection") : tr("In Document")).arg(h.hitCount));
+        const QString q = h.query;
+        const bool sel = h.inSelection;
+        connect(act, &QAction::triggered, this, [this, q, sel]{ showHistoricalSearch(q, sel); });
     }
 }
 
 // Shows the remembered results as they were: no new search is run.
-void MainWindow::showHistoricalSearch(int idx)
+void MainWindow::showHistoricalSearch(const QString &query, bool inSelection)
 {
-    if (idx < 0 || idx >= m_searchHistory.size()) return;
-    const SearchHistoryEntry h = m_searchHistory.at(idx);
+    SearchHistoryEntry h;
+    if (!SearchHistory::fetch(query, inSelection, h)) return;          // evicted by another process meanwhile
     ensureResults();
     m_results->setResults(h.query, h.hits, h.truncated, false,
                           h.inSelection ? tr(" (in selection, history)") : tr(" (history)"));
