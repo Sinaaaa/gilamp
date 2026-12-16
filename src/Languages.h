@@ -57,4 +57,7 @@ const Lang *forFile(const QString &fileName);
 // Key used for a category in theme files ("keyword", "function", ...)
 const char *catKey(Cat c);
 
+// Line-comment marker of a language ("//", "#", "--", "REM"); nullptr = none (plain text, JSON, HTML, CSS, ...)
+const char *lineComment(const Lang *l);
+
 } // namespace Languages

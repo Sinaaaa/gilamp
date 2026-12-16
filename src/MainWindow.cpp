@@ -10,6 +10,7 @@
 #include <QContextMenuEvent>
 #include <QFontMetrics>
 #include <QMenu>
+#include <cstring>
 
 #include <QAction>
 #include <QCloseEvent>
@@ -1303,6 +1304,11 @@ void MainWindow::showEditorMenu(QContextMenuEvent *ev)
         QAction *act = menu->addAction(text);
         connect(act, &QAction::triggered, this, [this, msg]{ sci(msg); });
     };
+    const auto addFn = [&](const QString &text, std::function<void()> fn){
+        if (needSep) { menu->addSeparator(); needSep = false; }
+        QAction *act = menu->addAction(text);
+        connect(act, &QAction::triggered, this, [fn]{ fn(); });
+    };
     if (sci(SCI_CANUNDO)) add(tr("Undo"), SCI_UNDO);
     if (sci(SCI_CANREDO)) add(tr("Redo"), SCI_REDO);
     startGroup();
@@ -1310,6 +1316,11 @@ void MainWindow::showEditorMenu(QContextMenuEvent *ev)
     if (hasSel)              add(tr("Copy"), SCI_COPY);
     if (sci(SCI_CANPASTE))   add(tr("Paste"), SCI_PASTE);
     if (hasSel && !readOnly) add(tr("Delete"), SCI_CLEAR);
+    startGroup();
+    if (hasSel && !readOnly && Languages::lineComment(m_lang)) {        // only for languages with line comments
+        addFn(tr("Comment Line(s)"), [this]{ commentLines(true); });
+        if (selectionHasCommentedLine()) addFn(tr("Uncomment Line(s)"), [this]{ commentLines(false); });
+    }
     startGroup();
     if (sci(SCI_GETLENGTH) > 0) add(tr("Select All"), SCI_SELECTALL);
 
@@ -1414,4 +1425,75 @@ void MainWindow::applyWrapDefault(const QString &path)
     m_wrap = !path.isEmpty()
           && QFileInfo(path).suffix().compare(QLatin1String("txt"), Qt::CaseInsensitive) == 0
           && Languages::forFile(path) == nullptr;
+}
+
+// ---------------------------------------------------------------- comment / uncomment
+// The lines a selection touches. A selection that ends at the very start of a line does not include that line.
+void MainWindow::selectedLines(intptr_t &first, intptr_t &last) const
+{
+    const intptr_t a = sci(SCI_GETSELECTIONSTART), b = sci(SCI_GETSELECTIONEND);
+    first = sci(SCI_LINEFROMPOSITION, a);
+    last  = sci(SCI_LINEFROMPOSITION, b);
+    if (last > first && b == sci(SCI_POSITIONFROMLINE, last)) --last;
+}
+
+bool MainWindow::selectionHasCommentedLine() const
+{
+    const char *marker = Languages::lineComment(m_lang);
+    if (!m_ed || !marker) return false;
+    const int mlen = int(std::strlen(marker));
+    intptr_t l1, l2;
+    selectedLines(l1, l2);
+    for (intptr_t l = l1; l <= l2; ++l) {
+        const intptr_t p = sci(SCI_GETLINEINDENTPOSITION, l);
+        bool match = true;
+        for (int i = 0; i < mlen && match; ++i)
+            match = char(sci(SCI_GETCHARAT, p + i)) == marker[i];
+        if (match) return true;                                        // first hit is enough for the menu
+    }
+    return false;
+}
+
+// Comment adds ONE marker (plus a space) to every non-blank selected line, even to lines that already start with
+// one, so "// x" becomes "// // x". Uncomment removes exactly ONE marker (and one following space) from each line
+// that starts with one, so "// // // x" becomes "// // x". Comment followed by Uncomment therefore restores the
+// original text exactly, whatever mix of code and comments the block had. All lines share one insertion column
+// (the least indented non-blank line), so relative indentation survives. One undo step.
+void MainWindow::commentLines(bool comment)
+{
+    const char *marker = Languages::lineComment(m_lang);
+    if (!m_ed || !marker || sci(SCI_GETREADONLY)) return;
+    const int mlen = int(std::strlen(marker));
+    intptr_t l1, l2;
+    selectedLines(l1, l2);
+
+    sci(SCI_BEGINUNDOACTION);
+    if (comment) {
+        intptr_t col = -1;
+        for (intptr_t l = l1; l <= l2; ++l) {
+            const intptr_t ip = sci(SCI_GETLINEINDENTPOSITION, l);
+            if (ip >= sci(SCI_GETLINEENDPOSITION, l)) continue;       // blank line: left alone
+            const intptr_t c = ip - sci(SCI_POSITIONFROMLINE, l);
+            col = (col < 0) ? c : std::min(col, c);
+        }
+        if (col >= 0) {
+            const QByteArray ins = QByteArray(marker) + ' ';
+            for (intptr_t l = l1; l <= l2; ++l) {
+                if (sci(SCI_GETLINEINDENTPOSITION, l) >= sci(SCI_GETLINEENDPOSITION, l)) continue;
+                sci(SCI_INSERTTEXT, uintptr_t(sci(SCI_POSITIONFROMLINE, l) + col), reinterpret_cast<intptr_t>(ins.constData()));
+            }
+        }
+    } else {
+        for (intptr_t l = l1; l <= l2; ++l) {
+            const intptr_t p = sci(SCI_GETLINEINDENTPOSITION, l);
+            bool match = true;
+            for (int i = 0; i < mlen && match; ++i)
+                match = char(sci(SCI_GETCHARAT, p + i)) == marker[i];
+            if (!match) continue;
+            const int len = mlen + (char(sci(SCI_GETCHARAT, p + mlen)) == ' ' ? 1 : 0);
+            sci(SCI_DELETERANGE, uintptr_t(p), len);
+        }
+    }
+    sci(SCI_ENDUNDOACTION);
+    sci(SCI_SETSEL, sci(SCI_POSITIONFROMLINE, l1), sci(SCI_GETLINEENDPOSITION, l2));   // keep the lines selected for the next action
 }

@@ -2,6 +2,7 @@
 #include "SciLexer.h"
 
 #include <QFileInfo>
+#include <cstring>
 #include <string>
 
 namespace Languages {
@@ -382,6 +383,23 @@ const Lang *forFile(const QString &fileName)
     for (const Lang &l : kLangs)
         if (listHas(l.exts, name) || (!ext.empty() && listHas(l.exts, ext)))
             return &l;
+    return nullptr;
+}
+
+const char *lineComment(const Lang *l)
+{
+    if (!l) return nullptr;
+    static const struct { const char *name, *marker; } kMarkers[] = {
+        {"C/C++", "//"}, {"JavaScript", "//"}, {"QML", "//"}, {"Go", "//"}, {"Swift", "//"}, {"Kotlin", "//"},
+        {"Dart", "//"}, {"Scala", "//"}, {"Objective-C", "//"}, {"Groovy", "//"}, {"PHP", "//"}, {"Rust", "//"},
+        {"SCSS", "//"}, {"LESS", "//"},
+        {"Lua", "--"}, {"SQL", "--"},
+        {"Ruby", "#"}, {"Perl", "#"}, {"PowerShell", "#"}, {"Python", "#"}, {"Shell", "#"}, {"PKGBUILD", "#"},
+        {"Makefile", "#"}, {"CMake", "#"}, {"Config", "#"}, {"YAML", "#"},
+        {"Batch", "REM"},
+    };
+    for (const auto &m : kMarkers)
+        if (std::strcmp(l->name, m.name) == 0) return m.marker;
     return nullptr;
 }
 

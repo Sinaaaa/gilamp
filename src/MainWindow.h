@@ -75,6 +75,9 @@ private:
     void applyWrapDefault(const QString &path);
     void openRecent(const QString &path);
     void showEditorMenu(QContextMenuEvent *ev);
+    void selectedLines(intptr_t &first, intptr_t &last) const;
+    bool selectionHasCommentedLine() const;
+    void commentLines(bool comment);
     void selectMatch(intptr_t start, intptr_t end);
     bool findWith(const SearchOptions &o, bool forward);
     void showReplace();
