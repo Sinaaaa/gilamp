@@ -26,6 +26,7 @@ public:
 
     // dir: folder to show (falls back to home); fileName: pre-filled name (Save As)
     void setStart(const QString &dir, const QString &fileName = QString());
+    void setScrollStyle(const QString &css);   // slim theme scrollbars (list + places)
     // ~/Downloads if it exists, otherwise the home folder
     static QString defaultStartDir();
 

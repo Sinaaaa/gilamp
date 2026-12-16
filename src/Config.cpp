@@ -24,6 +24,8 @@ void Config::load()
     rubberMultiplier = qBound(1.0, s.value(QStringLiteral("Scroll/rubberbandMultiplier"), rubberMultiplier).toDouble(), 20.0);
     hotSwap = s.value(QStringLiteral("Theme/hotSwap"), hotSwap).toBool();
     menuFontSize = qBound(4, s.value(QStringLiteral("Menu/fontSize"), menuFontSize).toInt(), 96);
+    menuMarginH = qBound(0, s.value(QStringLiteral("Menu/marginH"), menuMarginH).toInt(), 40);
+    menuMarginV = qBound(0, s.value(QStringLiteral("Menu/marginV"), menuMarginV).toInt(), 40);
     searchFontFamily = s.value(QStringLiteral("SearchBar/fontFamily"), searchFontFamily).toString();
     searchFontSize   = qBound(4, s.value(QStringLiteral("SearchBar/fontSize"), searchFontSize).toInt(), 96);
     searchHeightPct  = qBound(5, s.value(QStringLiteral("SearchBar/searchHeightPercent"), searchHeightPct).toInt(), 80);
@@ -40,6 +42,8 @@ void Config::save() const
     s.setValue(QStringLiteral("Gutter/defaultWidth"), gutterDefaultWidth);
     s.setValue(QStringLiteral("Menu/fontFamily"), menuFontFamily);
     s.setValue(QStringLiteral("Menu/fontSize"), menuFontSize);
+    s.setValue(QStringLiteral("Menu/marginH"), menuMarginH);
+    s.setValue(QStringLiteral("Menu/marginV"), menuMarginV);
     s.setValue(QStringLiteral("SearchBar/fontFamily"), searchFontFamily);
     s.setValue(QStringLiteral("SearchBar/fontSize"), searchFontSize);
     s.setValue(QStringLiteral("SearchBar/searchHeightPercent"), searchHeightPct);

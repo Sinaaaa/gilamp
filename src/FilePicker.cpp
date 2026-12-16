@@ -12,6 +12,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSet>
 #include <QShortcut>
 #include <QSplitter>
@@ -166,6 +167,14 @@ FilePicker::FilePicker(Mode mode, QWidget *parent) : QDialog(parent), m_mode(mod
         else m_name->setText(m_model->fileName(cur));
     });
     connect(m_name, &QLineEdit::textChanged, this, [this]{ resetConfirm(); });
+}
+
+void FilePicker::setScrollStyle(const QString &css)
+{
+    for (QAbstractScrollArea *a : { static_cast<QAbstractScrollArea *>(m_view), static_cast<QAbstractScrollArea *>(m_places) }) {
+        a->verticalScrollBar()->setStyleSheet(css);
+        a->horizontalScrollBar()->setStyleSheet(css);
+    }
 }
 
 void FilePicker::fillPlaces()

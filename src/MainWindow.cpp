@@ -10,6 +10,7 @@
 #include <QContextMenuEvent>
 #include <QFontMetrics>
 #include <QMenu>
+#include <cstring>
 
 #include <QAction>
 #include <QCloseEvent>
@@ -64,6 +65,13 @@ MainWindow::MainWindow(const QString &initialFile)
     edit->addAction(tr("Delete Word Before Cursor"), QKeySequence(Qt::CTRL | Qt::Key_K), this,
                     [this]{ if (m_ed) sci(SCI_DELWORDLEFT); });
     edit->addAction(tr("Preferences..."), QKeySequence::Preferences, this, &MainWindow::preferences);
+
+    QMenu *view = menuBar()->addMenu(tr("View"));
+    m_wrapAct = view->addAction(QString());
+    connect(m_wrapAct, &QAction::triggered, this, [this]{ m_wrap = !m_wrap; applyView(); });
+    m_pyGuideAct = view->addAction(QString());
+    connect(m_pyGuideAct, &QAction::triggered, this, [this]{ m_pyGuides = !m_pyGuides; applyView(); });
+    applyView();    // sets the two menu texts (no editor yet: nothing else happens)
 
     QMenu *search = menuBar()->addMenu(tr("Search"));
     search->addAction(tr("Find..."),        QKeySequence::Find,         this, &MainWindow::showFind);
@@ -224,10 +232,10 @@ void MainWindow::applyMenuFont()
     // palette so light/dark themes still work.
     QString css = QStringLiteral(
         "QMenuBar { background: %1; color: %6; padding: 0px; margin: 0px; border: none; }"
-        "QMenuBar::item { padding: 1px 8px 1px 8px; margin: 0px; background: transparent; }"
+        "QMenuBar::item { padding: %7px %8px %7px %8px; margin: 0px; background: transparent; }"
         "QMenuBar::item:selected, QMenuBar::item:pressed { background: %3; color: %4; }"
-        "QMenu { background: %1; color: %2; padding: 2px; margin: 0px; border: 1px solid %5; }"
-        "QMenu::item { padding: 2px 8px 2px 8px; margin: 0px; background: transparent; }"
+        "QMenu { background: %1; color: %2; padding: 0px; margin: 0px; border: 1px solid %5; }"
+        "QMenu::item { padding: %7px %8px %7px %8px; margin: 0px; background: transparent; }"
         "QMenu::item:selected { background: %3; color: %4; }"
         "QMenu::icon { width: 0px; height: 0px; }"
         "QMenu::indicator { width: 0px; height: 0px; left: 0px; }"
@@ -235,7 +243,8 @@ void MainWindow::applyMenuFont()
         "QMenu::separator { height: 0px; margin: 0px; background: transparent; }")
         .arg(m_theme.window.name(), m_theme.windowText.name(), m_theme.highlight.name(),
              m_theme.highlightedText.name(), m_theme.mid.name(),
-             m_theme.syntax[Languages::Comment].name());
+             m_theme.syntax[Languages::Comment].name())
+        .arg(m_cfg.menuMarginV).arg(m_cfg.menuMarginH);      // %7 vertical, %8 horizontal (Preferences > Menu)
     const QString kMenuCss = css;
     menuBar()->setAutoFillBackground(true);
     menuBar()->setStyleSheet(kMenuCss);
@@ -414,7 +423,7 @@ static intptr_t bgr(unsigned rgb)     { return ((rgb >> 16) & 0xFF) | (rgb & 0xF
 // Slim, flat scrollbars (Geany-like): no arrow buttons, no outline, a rounded handle coloured from
 // the theme (mid, brighter on hover/drag) on a track that matches the editor background.
 // Set on the scrollbar widgets themselves, so nothing else in the window is affected.
-static QString scrollbarCss(const Theme &t, int hInset = 0)   // hInset: left gap of the horizontal bar (the gutter)
+static QString scrollbarCss(const Theme &t, int hInset = 0, const QColor &track = QColor())   // hInset: left gap of the horizontal bar (the gutter); track: default = editor background
 {
     return QStringLiteral(
         "QScrollBar:vertical { background: %1; width: 10px; margin: 0; border: none; }"
@@ -424,7 +433,7 @@ static QString scrollbarCss(const Theme &t, int hInset = 0)   // hInset: left ga
         "QScrollBar::handle:hover, QScrollBar::handle:pressed { background: %3; }"
         "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }"
         "QScrollBar::add-page, QScrollBar::sub-page { background: none; }")
-        .arg(t.editorBackground.name(), t.mid.name(), t.midlight.name())
+        .arg((track.isValid() ? track : t.editorBackground).name(), t.mid.name(), t.midlight.name())
         .arg(hInset);
 }
 
@@ -469,6 +478,8 @@ void MainWindow::applyStyles()
     // Line number margin
     sci(SCI_STYLESETFORE, STYLE_LINENUMBER, bgr(m_theme.lineNumber));
     sci(SCI_STYLESETBACK, STYLE_LINENUMBER, bgr(m_theme.lineNumberBackground));
+    sci(SCI_STYLESETFORE, STYLE_INDENTGUIDE, bgr(m_theme.fold));          // indentation guides: same grey as the fold lines
+    sci(SCI_STYLESETBACK, STYLE_INDENTGUIDE, bgr(bg));
     sci(SCI_SETCARETFORE, bgr(m_theme.caret));
     sci(SCI_SETSELBACK, 1, bgr(m_theme.selection));
     sci(SCI_SETSELFORE, 1, bgr(m_theme.selectionText));
@@ -515,6 +526,7 @@ void MainWindow::applyStyles()
     m_ed->horizontalScrollBar()->setStyleSheet(scrollbarCss(m_theme, m_hInset));
     if (m_results) m_results->setScrollStyle(sbCss);
     if (m_grip) m_grip->setBadgeColors(m_theme.mid, m_theme.midlight);   // same colours as the scrollbar handles
+    applyView();
     updateLineMargin(true);   // font metrics changed
 }
 
@@ -816,6 +828,7 @@ void MainWindow::doOpenFile()
     if (m_fileDlg) return;   // one file dialog at a time
     auto *dlg = new FilePicker(FilePicker::Open, this);   // self-deleting, non-modal
     m_fileDlg = dlg;
+    dlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.base));
     dlg->setStart(FilePicker::defaultStartDir());          // ~/Downloads if present, else home
     // No raise()/activateWindow(): the WM decides focus.
     connect(dlg, &FilePicker::picked, this, [this](const QString &f){ openPath(f); });
@@ -885,6 +898,7 @@ void MainWindow::saveAsWithCallback(std::function<void(bool)> done)
     if (m_fileDlg) { done(false); return; }   // one file dialog at a time
     auto *dlg = new FilePicker(FilePicker::Save, this);
     m_fileDlg = dlg;
+    dlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.base));
     if (m_path.isEmpty()) dlg->setStart(FilePicker::defaultStartDir());
     else                  dlg->setStart(QFileInfo(m_path).absolutePath(), QFileInfo(m_path).fileName());
     // No raise()/activateWindow(): the WM decides focus.
@@ -926,6 +940,7 @@ void MainWindow::preferences()
 {
     // Same no-grab policy: heap dialog, non-modal, open() instead of exec().
     auto *dlg = new PreferencesDialog(m_cfg, this);
+    dlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.window));   // track = dialog background
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowModality(Qt::NonModal);
     const int oldDefault = m_cfg.gutterDefaultWidth;
@@ -1316,17 +1331,24 @@ void MainWindow::openRecent(const QString &path)
     });
 }
 
+// Search history is per document: entries are keyed by the file's absolute path ("" = untitled).
+static QString fileKey(const QString &path)
+{
+    return path.isEmpty() ? QString() : QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+}
+
 void MainWindow::recordSearch(const QString &query, bool inSelection, const QVector<SearchHit> &hits, bool truncated)
 {
     SearchHistoryEntry e;
-    e.query = query; e.inSelection = inSelection; e.hits = hits; e.truncated = truncated;
+    e.query = query; e.file = fileKey(m_path); e.inSelection = inSelection; e.hits = hits; e.truncated = truncated;
     SearchHistory::add(e);                                             // tmpfs, shared with other GiLamp processes
 }
 
 void MainWindow::fillSearchHistory(QMenu *m)
 {
     m->clear();
-    const QVector<SearchHistoryItem> items = SearchHistory::list();
+    const QString file = fileKey(m_path);                              // only searches made in the current file
+    const QVector<SearchHistoryItem> items = SearchHistory::list(file);
     if (items.isEmpty()) { m->addAction(tr("(empty)"))->setEnabled(false); return; }
     for (const SearchHistoryItem &h : items) {
         QString shown = h.query.left(15);
@@ -1338,17 +1360,30 @@ void MainWindow::fillSearchHistory(QMenu *m)
         act->setToolTip(tr("%1\n%2, %3 lines").arg(h.query, h.inSelection ? tr("In Selection") : tr("In Document")).arg(h.hitCount));
         const QString q = h.query;
         const bool sel = h.inSelection;
-        connect(act, &QAction::triggered, this, [this, q, sel]{ showHistoricalSearch(q, sel); });
+        connect(act, &QAction::triggered, this, [this, q, sel, file]{ showHistoricalSearch(q, sel, file); });
     }
 }
 
 // Shows the remembered results as they were: no new search is run.
-void MainWindow::showHistoricalSearch(const QString &query, bool inSelection)
+void MainWindow::showHistoricalSearch(const QString &query, bool inSelection, const QString &file)
 {
     SearchHistoryEntry h;
-    if (!SearchHistory::fetch(query, inSelection, h)) return;          // evicted by another process meanwhile
+    if (!SearchHistory::fetch(query, inSelection, file, h)) return;    // evicted by another process meanwhile
     ensureResults();
     m_results->setResults(h.query, h.hits, h.truncated, false,
                           h.inSelection ? tr(" (in selection, history)") : tr(" (history)"));
     showResultsBar(m_cfg.searchHeightPct, true);
+}
+
+// View menu: the state lives in two bools and is shown by swapping the label text (U+25C7 off / U+25C6 on).
+// Nothing here is saved: wrapping is off and Python guides are on at every start.
+void MainWindow::applyView()
+{
+    const auto mark = [](bool on){ return QString(QChar(on ? 0x25C6 : 0x25C7)); };
+    if (m_wrapAct)    m_wrapAct->setText(tr("Line Wrapping %1").arg(mark(m_wrap)));
+    if (m_pyGuideAct) m_pyGuideAct->setText(tr("Py Indentation Guides %1").arg(mark(m_pyGuides)));
+    if (!m_ed) return;
+    sci(SCI_SETWRAPMODE, m_wrap ? SC_WRAP_WORD : SC_WRAP_NONE);
+    const bool python = m_lang && std::strcmp(m_lang->lexer, "python") == 0;
+    sci(SCI_SETINDENTATIONGUIDES, (m_pyGuides && python) ? SC_IV_LOOKFORWARD : SC_IV_NONE);
 }

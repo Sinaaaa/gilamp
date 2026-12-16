@@ -6,6 +6,7 @@
 // A remembered "In Selection" / "In Document" search: the results exactly as they were shown.
 struct SearchHistoryEntry {
     QString query;
+    QString file;                 // absolute path of the document it was run in ("" = untitled)
     bool inSelection = false;
     QVector<SearchHit> hits;
     bool truncated = false;
@@ -23,7 +24,7 @@ struct SearchHistoryItem {
 namespace SearchHistory {
 constexpr int kMax = 15;
 constexpr int kMaxHits = 500;   // stored results per search: longer lists are cut and marked "(list truncated)"
-QVector<SearchHistoryItem> list();                                                   // newest first
-bool fetch(const QString &query, bool inSelection, SearchHistoryEntry &out);         // full results
-void add(const SearchHistoryEntry &e);    // same query+mode replaces the older entry; trims to kMax
+QVector<SearchHistoryItem> list(const QString &file);                               // newest first, only this file's searches
+bool fetch(const QString &query, bool inSelection, const QString &file, SearchHistoryEntry &out);   // full results
+void add(const SearchHistoryEntry &e);    // same query+mode+file replaces the older entry; trims to kMax
 }

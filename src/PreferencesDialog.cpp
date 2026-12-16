@@ -7,6 +7,7 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QStyle>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
@@ -23,6 +24,8 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_gutterDefaultWidth->setValue(cfg.gutterDefaultWidth);
     m_menuFont = new QFontComboBox(this); m_menuFont->setCurrentFont(QFont(cfg.menuFontFamily));
     m_menuSize = new QSpinBox(this); m_menuSize->setRange(4, 96); m_menuSize->setValue(cfg.menuFontSize);
+    m_menuMarginH = new QSpinBox(this); m_menuMarginH->setRange(0, 40); m_menuMarginH->setSuffix(tr(" px")); m_menuMarginH->setValue(cfg.menuMarginH);
+    m_menuMarginV = new QSpinBox(this); m_menuMarginV->setRange(0, 40); m_menuMarginV->setSuffix(tr(" px")); m_menuMarginV->setValue(cfg.menuMarginV);
     m_searchFont = new QFontComboBox(this); m_searchFont->setCurrentFont(QFont(cfg.searchFontFamily));
     m_searchSize = new QSpinBox(this); m_searchSize->setRange(4, 96); m_searchSize->setValue(cfg.searchFontSize);
     m_searchHeight = new QSpinBox(this); m_searchHeight->setRange(5, 80); m_searchHeight->setSuffix(tr(" %"));
@@ -43,6 +46,7 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     auto *gutterForm = new QFormLayout; gutterForm->addRow(tr("Font:"), m_gutterFont);
     gutterForm->addRow(tr("Size:"), m_gutterSize); gutterForm->addRow(tr("Default width:"), m_gutterDefaultWidth);
     auto *menuForm = new QFormLayout; menuForm->addRow(tr("Font:"), m_menuFont); menuForm->addRow(tr("Size:"), m_menuSize);
+    menuForm->addRow(tr("Horizontal margin:"), m_menuMarginH); menuForm->addRow(tr("Vertical margin:"), m_menuMarginV);
     auto *searchForm = new QFormLayout; searchForm->addRow(tr("Font:"), m_searchFont); searchForm->addRow(tr("Size:"), m_searchSize);
     searchForm->addRow(tr("Height after search:"), m_searchHeight);
     searchForm->addRow(tr("Height after replace:"), m_replaceHeight);
@@ -96,8 +100,14 @@ void PreferencesDialog::apply(Config &cfg) const
     cfg.gutterFontFamily = m_gutterFont->currentFont().family(); cfg.gutterFontSize = m_gutterSize->value();
     cfg.gutterDefaultWidth = m_gutterDefaultWidth->value();
     cfg.menuFontFamily = m_menuFont->currentFont().family(); cfg.menuFontSize = m_menuSize->value();
+    cfg.menuMarginH = m_menuMarginH->value(); cfg.menuMarginV = m_menuMarginV->value();
     cfg.searchFontFamily = m_searchFont->currentFont().family(); cfg.searchFontSize = m_searchSize->value();
     cfg.searchHeightPct = m_searchHeight->value(); cfg.replaceHeightPct = m_replaceHeight->value();
     cfg.theme = m_theme->currentText(); cfg.hotSwap = m_hotSwap->isChecked();
     cfg.rubberSpeed = m_rbSpeed->value(); cfg.rubberMultiplier = m_rbMult->value();
+}
+
+void PreferencesDialog::setScrollStyle(const QString &css)
+{
+    if (auto *s = findChild<QScrollArea *>()) s->verticalScrollBar()->setStyleSheet(css);   // horizontal bar is always off
 }

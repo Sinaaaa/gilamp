@@ -6,10 +6,10 @@
 namespace {
 
 const QString kName = QStringLiteral("searches");
-constexpr quint32 kMagic = 0x47534831;           // "GSH1": bump when the layout changes
+constexpr quint32 kMagic = 0x47534832;           // "GSH2" (v2 added the file path; older data is ignored): bump when the layout changes
 
 struct Raw {
-    QString query;
+    QString query, file;
     bool inSel = false, truncated = false;
     qint32 hitCount = 0;
     QByteArray blob;                             // packed hits, only decoded by fetch()
@@ -53,7 +53,7 @@ QVector<Raw> parse(const QByteArray &data)
     if (in.status() != QDataStream::Ok || magic != kMagic || n < 0 || n > 1000) return out;
     for (int i = 0; i < n; ++i) {
         Raw r;
-        in >> r.query >> r.inSel >> r.truncated >> r.hitCount >> r.blob;
+        in >> r.query >> r.file >> r.inSel >> r.truncated >> r.hitCount >> r.blob;
         if (in.status() != QDataStream::Ok) return QVector<Raw>();
         out.append(r);
     }
@@ -66,16 +66,17 @@ QByteArray serialize(const QVector<Raw> &list)
     QDataStream out(&data, QIODevice::WriteOnly);
     out.setVersion(QDataStream::Qt_5_15);
     out << kMagic << qint32(list.size());
-    for (const Raw &r : list) out << r.query << r.inSel << r.truncated << r.hitCount << r.blob;
+    for (const Raw &r : list) out << r.query << r.file << r.inSel << r.truncated << r.hitCount << r.blob;
     return data;
 }
 
 } // namespace
 
-QVector<SearchHistoryItem> SearchHistory::list()
+QVector<SearchHistoryItem> SearchHistory::list(const QString &file)
 {
     QVector<SearchHistoryItem> items;
     for (const Raw &r : parse(SharedStore::read(kName))) {
+        if (r.file != file) continue;
         SearchHistoryItem it;
         it.query = r.query; it.inSelection = r.inSel; it.hitCount = r.hitCount;
         items.append(it);
@@ -83,11 +84,11 @@ QVector<SearchHistoryItem> SearchHistory::list()
     return items;
 }
 
-bool SearchHistory::fetch(const QString &query, bool inSelection, SearchHistoryEntry &out)
+bool SearchHistory::fetch(const QString &query, bool inSelection, const QString &file, SearchHistoryEntry &out)
 {
     for (const Raw &r : parse(SharedStore::read(kName))) {
-        if (r.query != query || r.inSel != inSelection) continue;
-        out.query = r.query; out.inSelection = r.inSel; out.truncated = r.truncated;
+        if (r.query != query || r.inSel != inSelection || r.file != file) continue;
+        out.query = r.query; out.file = r.file; out.inSelection = r.inSel; out.truncated = r.truncated;
         out.hits = unpack(r.blob, r.hitCount);
         return true;
     }
@@ -99,11 +100,11 @@ void SearchHistory::add(const SearchHistoryEntry &e)
     SharedStore::update(kName, [&](const QByteArray &cur){
         QVector<Raw> l = parse(cur);
         for (int i = 0; i < l.size(); ++i)
-            if (l.at(i).query == e.query && l.at(i).inSel == e.inSelection) { l.removeAt(i); break; }
+            if (l.at(i).query == e.query && l.at(i).inSel == e.inSelection && l.at(i).file == e.file) { l.removeAt(i); break; }
         const bool cut = e.hits.size() > kMaxHits;
         const QVector<SearchHit> kept = cut ? e.hits.mid(0, kMaxHits) : e.hits;
         Raw r;
-        r.query = e.query; r.inSel = e.inSelection; r.truncated = e.truncated || cut;
+        r.query = e.query; r.file = e.file; r.inSel = e.inSelection; r.truncated = e.truncated || cut;
         r.hitCount = qint32(kept.size());
         r.blob = pack(kept);
         l.prepend(r);
