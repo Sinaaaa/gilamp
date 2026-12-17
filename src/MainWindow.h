@@ -106,6 +106,7 @@ private:
     void applySearchFont();
     void hideResults();
     void syncHScrollInset();
+    void installScrollEdgeGrab(); // expand handle hit-test to full bar width (stylesheet leaves a dead outer column)
     void rubberStop();
     void rubberTick();
     void setExternallyModified(bool on);
@@ -135,6 +136,10 @@ private:
     bool   m_rbScrolling = false;
     double m_rbAccum = 0, m_rbLastT = 0;
     int    m_hInset = 0;
+    bool   m_vScrollDragging = false;  // edge-grab: we are driving the vertical bar ourselves
+    int    m_vScrollDragOffset = 0;    // mouse y minus handle top at press
+    bool   m_hScrollDragging = false;  // same, horizontal bar / bottom edge
+    int    m_hScrollDragOffset = 0;    // mouse x minus handle left at press
     QSplitter *m_split = nullptr;
     SearchDialog *m_findDlg = nullptr;
     ReplaceDialog *m_replDlg = nullptr;

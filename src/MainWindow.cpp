@@ -33,7 +33,10 @@
 #include <QMessageBox>
 #include <QPalette>
 #include <QResizeEvent>
+#include <QFrame>
 #include <QScrollBar>
+#include <QStyle>
+#include <QStyleOptionSlider>
 #include <QSplitter>
 #include <QSaveFile>
 #include <QCursor>
@@ -146,6 +149,13 @@ MainWindow::MainWindow(const QString &initialFile)
 
     setCentralWidget(central);
 
+    // Permanent app-wide filter: the edge-scrollbar grab must see presses/moves
+    // whose receiver is NOT the scrollbar. At x == window width Qt Widgets
+    // falls back to the top-level/central widget, so a filter installed only
+    // on the bar/editor/viewport never runs for the absolute edge pixel.
+    // eventFilter() geometry-gates this to this window's right-edge strip.
+    qApp->installEventFilter(this);
+
     // m_watcher is created lazily in watchCurrentPath(): no inotify instance until a file is actually open.
 
     applyMenuFont();    // menu stylesheet + font: needs the menus above, part of the first frame's look
@@ -195,6 +205,12 @@ void MainWindow::initEditor()
     }
 
     m_ed = new ScintillaEditBase(this);
+    // Default QAbstractScrollArea frame is 1px; on Sway/qtile (and some other
+    // Wayland compositors) that pixel sits at the screen edge in maximized/
+    // fullscreen and is not part of the scrollbar's hit area, so edge-drag
+    // muscle memory fails. X11 and other compositors often still grab through
+    // it. NoFrame puts the scrollbar flush with the surface edge.
+    m_ed->setFrameShape(QFrame::NoFrame);
     m_split->addWidget(m_ed);
     m_split->setStretchFactor(0, 1);
 
@@ -416,6 +432,7 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         QTimer::singleShot(0, this, &MainWindow::startEditorInit);   // after this Expose has been handled (= window painted)
         return false;
     }
+
     // Ctrl+V / Shift+Insert straight to Scintilla (not through the Edit menu): same empty-clipboard rule
     if (m_ed && o == m_ed && e->type() == QEvent::KeyPress
             && static_cast<QKeyEvent *>(e)->matches(QKeySequence::Paste) && !clipboardHasText())
@@ -456,6 +473,299 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         default: break;
         }
     }
+
+    // --- Edge scrollbar grab (Fitts's law) --------------------------------------
+    // Debug showed: at the last *inside* pixel (x=width-1) events reach QScrollBar
+    // fine. Muscle memory still aims at the absolute screen edge, and stylesheet
+    // handle margins can make only the middle columns of the 12px bar start a
+    // drag. Jerry-rig: any left-press on the vertical bar, OR on the editor/
+    // viewport within 3px of the window's right edge, starts a thumb drag.
+    // During the drag we track QCursor::pos() so it keeps working if the
+    // pointer slips 1px outside the surface.
+    if (m_ed) {
+        QScrollBar *sb = m_ed->verticalScrollBar();
+        const bool onBar = sb && (o == sb);
+        // Handle hover from geometry, not native :hover. Native stylesheet
+        // hover needs the pointer delivered to the bar and hit-testing
+        // inside the handle rect; at x == width() / y == height() neither
+        // holds, and the handle margins shrink the rect further, so hover
+        // flickered or stuck depending on tile geometry and leave/move
+        // ordering. Here the grab area is the hover area: full bar width /
+        // height, up to 2px past the outer edge, along the handle's span.
+        // Driven through an edgeHover dynamic property, repainted only on
+        // transitions, so ordinary moves in the text area cost arithmetic.
+        auto setEdgeHover = [](QScrollBar *bar, bool on) {
+            if (!bar || bar->property("edgeHover").toBool() == on) return;
+            bar->setProperty("edgeHover", on);
+            bar->style()->unpolish(bar);
+            bar->style()->polish(bar);
+            bar->update();
+        };
+        auto clearEdgeHover = [this, sb, &setEdgeHover] {
+            setEdgeHover(sb, false);
+            setEdgeHover(m_ed->horizontalScrollBar(), false);
+        };
+        // App-wide filter also sees dialogs/menus/other windows: only act on
+        // events for this window (a widget in it, or the QWindow itself).
+        QWidget *rw = qobject_cast<QWidget *>(o);
+        if (o != windowHandle() && !(rw && rw->window() == this)) {
+            if (e->type() == QEvent::MouseMove || e->type() == QEvent::MouseButtonPress
+                    || e->type() == QEvent::ApplicationDeactivate)
+                clearEdgeHover();
+            return QMainWindow::eventFilter(o, e);
+        }
+        if (e->type() == QEvent::Leave || e->type() == QEvent::HoverLeave
+                || e->type() == QEvent::WindowDeactivate) {
+            clearEdgeHover();
+            return QMainWindow::eventFilter(o, e);
+        }
+        auto handleRect = [](QScrollBar *bar, Qt::Orientation orient) {
+            QStyleOptionSlider opt;
+            opt.initFrom(bar);
+            opt.orientation = orient;
+            opt.minimum = bar->minimum();
+            opt.maximum = bar->maximum();
+            opt.sliderPosition = bar->sliderPosition();
+            opt.sliderValue = bar->value();
+            opt.pageStep = bar->pageStep();
+            opt.upsideDown = bar->invertedAppearance();
+            opt.rect = bar->rect();
+            return bar->style()->subControlRect(QStyle::CC_ScrollBar, &opt,
+                                                QStyle::SC_ScrollBarSlider, bar);
+        };
+        auto updateEdgeHover = [this, sb, &setEdgeHover, &handleRect](const QPointF &gp) {
+            QScrollBar *hsb = m_ed->horizontalScrollBar();
+            bool vHover = m_vScrollDragging;
+            if (!vHover && sb && sb->isVisible()) {
+                const int xInBar = int(gp.x() - sb->mapToGlobal(QPoint(0, 0)).x());
+                const int yInBar = int(gp.y() - sb->mapToGlobal(QPoint(0, 0)).y());
+                if (xInBar >= 0 && xInBar < sb->width() + 2
+                        && yInBar >= 0 && yInBar < sb->height()) {
+                    const QRect handle = handleRect(sb, Qt::Vertical);
+                    vHover = yInBar >= handle.top()
+                          && yInBar < handle.top() + handle.height();
+                }
+            }
+            bool hHover = m_hScrollDragging;
+            if (!hHover && hsb && hsb->isVisible()) {
+                const int xInBar = int(gp.x() - hsb->mapToGlobal(QPoint(0, 0)).x());
+                const int yInBar = int(gp.y() - hsb->mapToGlobal(QPoint(0, 0)).y());
+                if (yInBar >= 0 && yInBar < hsb->height() + 2
+                        && xInBar >= m_hInset && xInBar < hsb->width()) {
+                    const QRect handle = handleRect(hsb, Qt::Horizontal);
+                    hHover = xInBar >= handle.left()
+                          && xInBar < handle.left() + handle.width();
+                }
+            }
+            setEdgeHover(sb, vHover);
+            setEdgeHover(hsb, hHover);
+        };
+        if (e->type() == QEvent::MouseMove || e->type() == QEvent::MouseButtonPress)
+            updateEdgeHover(static_cast<QMouseEvent *>(e)->globalPosition());
+
+        auto startEdgeDrag = [this, sb, &setEdgeHover](int yInBar) -> bool {
+            if (!sb || !sb->isVisible()) return false;
+            QStyleOptionSlider opt;
+            opt.initFrom(sb);
+            opt.orientation = Qt::Vertical;
+            opt.minimum = sb->minimum();
+            opt.maximum = sb->maximum();
+            opt.sliderPosition = sb->sliderPosition();
+            opt.sliderValue = sb->value();
+            opt.singleStep = sb->singleStep();
+            opt.pageStep = sb->pageStep();
+            opt.upsideDown = sb->invertedAppearance();
+            opt.rect = sb->rect();
+            QRect handle = sb->style()->subControlRect(QStyle::CC_ScrollBar, &opt,
+                                                       QStyle::SC_ScrollBarSlider, sb);
+            QRect groove = sb->style()->subControlRect(QStyle::CC_ScrollBar, &opt,
+                                                       QStyle::SC_ScrollBarGroove, sb);
+            if (groove.height() <= 0) groove = sb->rect();
+            // Offset so the thumb doesn't jump: keep relative position inside handle
+            // if we pressed on it; otherwise centre the thumb under the cursor.
+            if (handle.contains(QPoint(sb->width() / 2, yInBar)))
+                m_vScrollDragOffset = yInBar - handle.top();
+            else
+                m_vScrollDragOffset = handle.height() / 2;
+            m_vScrollDragging = true;
+            setEdgeHover(sb, true);
+            sb->setSliderDown(true);
+            // Apply immediately at press position
+            const int span = qMax(1, groove.height() - handle.height());
+            const int y = yInBar - m_vScrollDragOffset - groove.top();
+            sb->setValue(QStyle::sliderValueFromPosition(
+                sb->minimum(), sb->maximum(), y, span, opt.upsideDown));
+            sb->grabMouse();
+            return true;
+        };
+
+        auto driveEdgeDrag = [this, sb](const QPointF &gp) {
+            if (!m_vScrollDragging || !sb) return;
+            QStyleOptionSlider opt;
+            opt.initFrom(sb);
+            opt.orientation = Qt::Vertical;
+            opt.minimum = sb->minimum();
+            opt.maximum = sb->maximum();
+            opt.sliderPosition = sb->sliderPosition();
+            opt.sliderValue = sb->value();
+            opt.pageStep = sb->pageStep();
+            opt.upsideDown = sb->invertedAppearance();
+            opt.rect = sb->rect();
+            QRect handle = sb->style()->subControlRect(QStyle::CC_ScrollBar, &opt,
+                                                       QStyle::SC_ScrollBarSlider, sb);
+            QRect groove = sb->style()->subControlRect(QStyle::CC_ScrollBar, &opt,
+                                                       QStyle::SC_ScrollBarGroove, sb);
+            if (groove.height() <= 0) groove = sb->rect();
+            // Event position, not QCursor::pos(): the latter is clamped/stale
+            // at the surface boundary on Wayland, the event is authoritative.
+            const int yInBar = int(gp.y() - sb->mapToGlobal(QPoint(0, 0)).y());
+            const int span = qMax(1, groove.height() - handle.height());
+            const int y = yInBar - m_vScrollDragOffset - groove.top();
+            sb->setValue(QStyle::sliderValueFromPosition(
+                sb->minimum(), sb->maximum(), y, span, opt.upsideDown));
+        };
+
+        if (e->type() == QEvent::MouseButtonPress) {
+            const auto *me = static_cast<QMouseEvent *>(e);
+            if (me->button() == Qt::LeftButton && sb && sb->isVisible()) {
+                // Geometry, not receiver identity: at the absolute edge Qt may
+                // deliver to the top-level/central/splitter instead of the bar,
+                // and the event x can be == width() (just outside the surface).
+                const QPointF gp = me->globalPosition();
+                const double localX = gp.x() - mapToGlobal(QPoint(0, 0)).x();
+                const int yInBar = int(gp.y() - sb->mapToGlobal(QPoint(0, 0)).y());
+                bool fire = onBar;
+                if (!fire && localX >= width() - 4 && localX < width() + 2
+                        && yInBar >= 0 && yInBar < sb->height())
+                    fire = true;
+                if (fire) {
+                    const int y = onBar ? me->pos().y() : yInBar;
+                    if (startEdgeDrag(y))
+                        return true;
+                }
+            }
+        } else if (e->type() == QEvent::MouseMove && m_vScrollDragging) {
+            const auto *me = static_cast<QMouseEvent *>(e);
+            if (!(me->buttons() & Qt::LeftButton)) {   // release missed outside
+                m_vScrollDragging = false;
+                if (sb) { sb->setSliderDown(false); sb->releaseMouse(); }
+                return false;
+            }
+            driveEdgeDrag(me->globalPosition());
+            return true;
+        } else if (e->type() == QEvent::MouseButtonRelease && m_vScrollDragging) {
+            m_vScrollDragging = false;
+            updateEdgeHover(static_cast<QMouseEvent *>(e)->globalPosition());
+            if (sb) {
+                sb->setSliderDown(false);
+                sb->releaseMouse();
+            }
+            return true;
+        }
+
+        // --- Bottom-edge horizontal grab: same principle as the vertical bar.
+        // Geometry, not receiver identity, for the strip at the bar's bottom
+        // (y can be == height(), just outside the surface, delivered to the
+        // top-level/central/splitter instead of the bar). The x gate starts
+        // at m_hInset so bottom-left clicks under the gutter do not grab the
+        // thumb, and ends at the bar's width so the bottom-right corner is
+        // claimed by neither bar. The geometry strip only fires when the bar
+        // is flush with the window bottom: with the results panel open the
+        // bar is internal, native presses already reach it, and bottom-edge
+        // clicks belong to the results panel, not this bar.
+        QScrollBar *hsb = m_ed->horizontalScrollBar();
+        const bool onHBar = hsb && (o == hsb);
+        auto startHEdgeDrag = [this, hsb, &setEdgeHover](int xInBar) -> bool {
+            if (!hsb || !hsb->isVisible()) return false;
+            QStyleOptionSlider opt;
+            opt.initFrom(hsb);
+            opt.orientation = Qt::Horizontal;
+            opt.minimum = hsb->minimum();
+            opt.maximum = hsb->maximum();
+            opt.sliderPosition = hsb->sliderPosition();
+            opt.sliderValue = hsb->value();
+            opt.singleStep = hsb->singleStep();
+            opt.pageStep = hsb->pageStep();
+            opt.upsideDown = hsb->invertedAppearance();
+            opt.rect = hsb->rect();
+            QRect handle = hsb->style()->subControlRect(QStyle::CC_ScrollBar, &opt,
+                                                       QStyle::SC_ScrollBarSlider, hsb);
+            QRect groove = hsb->style()->subControlRect(QStyle::CC_ScrollBar, &opt,
+                                                       QStyle::SC_ScrollBarGroove, hsb);
+            if (groove.width() <= 0) groove = hsb->rect();
+            if (handle.contains(QPoint(xInBar, hsb->height() / 2)))
+                m_hScrollDragOffset = xInBar - handle.left();
+            else
+                m_hScrollDragOffset = handle.width() / 2;
+            m_hScrollDragging = true;
+            setEdgeHover(hsb, true);
+            hsb->setSliderDown(true);
+            const int span = qMax(1, groove.width() - handle.width());
+            const int x = xInBar - m_hScrollDragOffset - groove.left();
+            hsb->setValue(QStyle::sliderValueFromPosition(
+                hsb->minimum(), hsb->maximum(), x, span, opt.upsideDown));
+            hsb->grabMouse();
+            return true;
+        };
+        auto driveHEdgeDrag = [this, hsb](const QPointF &gp) {
+            if (!m_hScrollDragging || !hsb) return;
+            QStyleOptionSlider opt;
+            opt.initFrom(hsb);
+            opt.orientation = Qt::Horizontal;
+            opt.minimum = hsb->minimum();
+            opt.maximum = hsb->maximum();
+            opt.sliderPosition = hsb->sliderPosition();
+            opt.sliderValue = hsb->value();
+            opt.pageStep = hsb->pageStep();
+            opt.upsideDown = hsb->invertedAppearance();
+            opt.rect = hsb->rect();
+            QRect handle = hsb->style()->subControlRect(QStyle::CC_ScrollBar, &opt,
+                                                       QStyle::SC_ScrollBarSlider, hsb);
+            QRect groove = hsb->style()->subControlRect(QStyle::CC_ScrollBar, &opt,
+                                                       QStyle::SC_ScrollBarGroove, hsb);
+            if (groove.width() <= 0) groove = hsb->rect();
+            const int xInBar = int(gp.x() - hsb->mapToGlobal(QPoint(0, 0)).x());
+            const int span = qMax(1, groove.width() - handle.width());
+            const int x = xInBar - m_hScrollDragOffset - groove.left();
+            hsb->setValue(QStyle::sliderValueFromPosition(
+                hsb->minimum(), hsb->maximum(), x, span, opt.upsideDown));
+        };
+        if (e->type() == QEvent::MouseButtonPress) {
+            const auto *me = static_cast<QMouseEvent *>(e);
+            if (me->button() == Qt::LeftButton && hsb && hsb->isVisible()) {
+                const QPointF gp = me->globalPosition();
+                const int xInBar = int(gp.x() - hsb->mapToGlobal(QPoint(0, 0)).x());
+                const int yInBar = int(gp.y() - hsb->mapToGlobal(QPoint(0, 0)).y());
+                const int hsbBottom = int(hsb->mapToGlobal(QPoint(0, hsb->height())).y()
+                                          - mapToGlobal(QPoint(0, 0)).y());
+                bool fire = onHBar && xInBar >= m_hInset;
+                if (!fire && hsbBottom >= height() - 2
+                        && yInBar >= hsb->height() - 4 && yInBar < hsb->height() + 2
+                        && xInBar >= m_hInset && xInBar < hsb->width())
+                    fire = true;
+                if (fire && startHEdgeDrag(xInBar))
+                    return true;
+            }
+        } else if (e->type() == QEvent::MouseMove && m_hScrollDragging) {
+            const auto *me = static_cast<QMouseEvent *>(e);
+            if (!(me->buttons() & Qt::LeftButton)) {   // release missed outside
+                m_hScrollDragging = false;
+                if (hsb) { hsb->setSliderDown(false); hsb->releaseMouse(); }
+                return false;
+            }
+            driveHEdgeDrag(me->globalPosition());
+            return true;
+        } else if (e->type() == QEvent::MouseButtonRelease && m_hScrollDragging) {
+            m_hScrollDragging = false;
+            updateEdgeHover(static_cast<QMouseEvent *>(e)->globalPosition());
+            if (hsb) {
+                hsb->setSliderDown(false);
+                hsb->releaseMouse();
+            }
+            return true;
+        }
+    }
+
     return QMainWindow::eventFilter(o, e);
 }
 
@@ -500,12 +810,22 @@ static intptr_t bgr(unsigned rgb)     { return ((rgb >> 16) & 0xFF) | (rgb & 0xF
 // Set on the scrollbar widgets themselves, so nothing else in the window is affected.
 static QString scrollbarCss(const Theme &t, int hInset = 0, const QColor &track = QColor())   // hInset: left gap of the horizontal bar (the gutter); track: default = editor background
 {
+    // Wayland/wlroots (Sway, qtile-wayland, labwc, …) often report the cursor on the
+    // absolute right/bottom screen edge as *just outside* the surface (x == width).
+    // Qt then never delivers the event to the scrollbar. GTK apps handle the boundary
+    // inclusively, which is why pcmanfm/sakura work under the same compositor.
+    //
+    // Workaround: hang the bar 2px past the outer edge with a negative margin, and
+    // keep the handle flush to that outer side so the edge column is the handle.
+    // (Proper fix is a wlroots build with the 1/256 closest-point patch.)
     return QStringLiteral(
-        "QScrollBar:vertical { background: %1; width: 10px; margin: 0; border: none; }"
-        "QScrollBar:horizontal { background: %1; height: 6px; margin: 0 0 0 %4px; border: none; }"
-        "QScrollBar::handle:vertical { background: %2; border: none; border-radius: 4px; min-height: 28px; margin: 1px; }"
-        "QScrollBar::handle:horizontal { background: %2; border: none; border-radius: 2px; min-width: 28px; margin: 1px; }"
+        "QScrollBar:vertical { background: %1; width: 12px; margin: 0px -2px 0px 0px; border: none; padding: 0; }"
+        "QScrollBar:horizontal { background: %1; height: 8px; margin: 0px 0px -2px %4px; border: none; padding: 0; }"
+        "QScrollBar::handle:vertical { background: %2; border: none; border-radius: 4px; min-height: 28px; margin: 1px 0 1px 2px; }"
+        "QScrollBar::handle:horizontal { background: %2; border: none; border-radius: 2px; min-width: 28px; margin: 2px 1px 0 1px; }"
         "QScrollBar::handle:hover, QScrollBar::handle:pressed { background: %3; }"
+        "QScrollBar[edgeHover=\"true\"]::handle:vertical, "
+        "QScrollBar[edgeHover=\"true\"]::handle:horizontal { background: %3; }"
         "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }"
         "QScrollBar::add-page, QScrollBar::sub-page { background: none; }")
         .arg((track.isValid() ? track : t.editorBackground).name(), t.mid.name(), t.midlight.name())
@@ -601,6 +921,7 @@ void MainWindow::applyStyles()
     m_ed->horizontalScrollBar()->setStyleSheet(scrollbarCss(m_theme, m_hInset));
     if (m_results) m_results->setScrollStyle(sbCss);
     if (m_grip) m_grip->setBadgeColors(m_theme.mid, m_theme.midlight);   // same colours as the scrollbar handles
+    installScrollEdgeGrab();
     applyView();
     updateLineMargin(true);   // font metrics changed
 }
@@ -775,6 +1096,23 @@ void MainWindow::resizeEvent(QResizeEvent *e)
     QMainWindow::resizeEvent(e);
     if (m_toast && m_toast->isVisible())
         positionToast();
+}
+
+// Stylesheet margins shrink the *interactive* handle even when the bar is flush with
+// the window edge. On Sway/qtile the rightmost column then misses the handle hit-test
+// and the press falls through as a track click (or nothing). We intercept presses on
+// the vertical bar, expand the handle hit rect to the full bar width, and drive the
+// slider ourselves when the expanded rect is hit.
+void MainWindow::installScrollEdgeGrab()
+{
+    if (!m_ed) return;
+    QScrollBar *vsb = m_ed->verticalScrollBar();
+    if (!vsb) return;
+    vsb->removeEventFilter(this);   // idempotent: applyStyles can run again on theme change
+    vsb->installEventFilter(this);
+    vsb->setMouseTracking(true);
+    if (QScrollBar *hsb = m_ed->horizontalScrollBar())
+        hsb->setMouseTracking(true);
 }
 
 // Focus policy for ALL popups in this file:
