@@ -220,7 +220,7 @@ void MainWindow::initEditor()
 
     if (!m_initialFile.isEmpty()) {
         if (QFileInfo::exists(m_initialFile)) {
-            startInitialLoad(m_initialFile);       // threaded: the window stays responsive while a big file loads
+            startLoad(m_initialFile, true);       // threaded: the window stays responsive while a big file loads
         } else {                                   // `gilamp newfile.cpp`: start a new document with that name
             m_path = QFileInfo(m_initialFile).absoluteFilePath();
             setLanguageFor(m_path);
@@ -789,7 +789,8 @@ void MainWindow::resizeEvent(QResizeEvent *e)
 void MainWindow::promptMaybeSave(std::function<void(bool)> done)
 {
     // In read-only mode the buffer is stale; do not nag about "unsaved changes".
-    if (!m_ed || m_externallyModified || !sci(SCI_GETMODIFY)) { done(true); return; }
+    // m_loading: the user already answered this question (Discard/Save) when the load that is still running began.
+    if (!m_ed || m_externallyModified || m_loading || !sci(SCI_GETMODIFY)) { done(true); return; }
     if (m_promptOpen) {
         // BUG THAT WAS HERE: `if (m_promptOpen) return;` dropped this
         // caller's `done` without ever calling it. Sequence that bit:
@@ -888,12 +889,13 @@ void MainWindow::closeEvent(QCloseEvent *e)
 
 void MainWindow::newFile()
 {
-    if (!m_ed || m_loading) return;
+    if (!m_ed) return;
     promptMaybeSave([this](bool ok){ if (ok) doNewFile(); });
 }
 
 void MainWindow::doNewFile()
 {
+    cancelLoad();      // File > New while a file is still loading: drop that load, the document becomes writable again
     sci(SCI_CLEARALL);
     sci(SCI_EMPTYUNDOBUFFER);
     sci(SCI_SETSAVEPOINT);
@@ -910,7 +912,7 @@ void MainWindow::doNewFile()
 
 void MainWindow::openFile()
 {
-    if (!m_ed || m_loading) return;
+    if (!m_ed) return;
     promptMaybeSave([this](bool ok){ if (ok) doOpenFile(); });
 }
 
@@ -954,40 +956,74 @@ static void showNotice(QWidget *parent, const QString &text)
     box->show();
 }
 
-// ---------------------------------------------------------------- threaded startup load
+// ---------------------------------------------------------------- threaded loading
 // Scintilla's ILoader (SCI_CREATELOADER) exists for exactly this: a separate Document that a worker thread fills
 // and line-splits without touching the editor. The GUI thread only creates the loader (cheap) and, once the
-// worker is done, swaps the finished document in with SCI_SETDOCPOINTER (O(1)). The window is shown, painted and
-// responsive the whole time; the editor is read-only (empty) until the swap, and save/open/new are refused.
+// worker is done, swaps the finished document in with SCI_SETDOCPOINTER (O(1)). The window stays painted and
+// responsive the whole time.
+//  - Startup: the editor shows an empty placeholder until the swap.
+//  - File > Open / Open Recent: the CURRENT document stays on screen (read-only, so no edit can be lost to the
+//    swap) until the new one is ready. A failed open therefore leaves it exactly as it was, as before.
+//  - "Which load is current": every start bumps m_loadSeq and stamps the job with it. A job that finishes with an
+//    older id (user opened something else, or File > New, meanwhile) is released instead of swapped in.
 struct LoadJob {
     Scintilla::ILoader *loader = nullptr;   // nulled once released
     void *doc = nullptr;                    // Document* from ConvertToDocument(); NOT an ILoader* (multiple inheritance)
-    QString error;
+    QString path, error;
+    qint64 size = 0;
+    quint64 id = 0;
+    bool prepared = false;                  // startup: language/wrap/title were already applied to the empty placeholder
     std::atomic<bool> cancel{false};
     QPointer<QThread> thread;
 };
 
-void MainWindow::startInitialLoad(const QString &path)
+void MainWindow::cancelLoad()
 {
+    bool revertPlaceholder = false;
+    for (const auto &j : m_jobs) {
+        if (j->prepared && !j->cancel) revertPlaceholder = true;   // startup load that never got to swap in
+        j->cancel = true;                             // workers stop at their next chunk
+    }
+    ++m_loadSeq;                                      // every job in flight is stale now
+    if (m_loading) { m_loading = false; sci(SCI_SETREADONLY, 0); }
+    if (revertPlaceholder) {                          // the empty placeholder must not stay labelled with the startup file
+        m_path.clear();
+        applyWrapDefault(QString());
+        setLanguageFor(QString());
+        applyView();
+        updateTitle();
+    }
+}
+
+void MainWindow::startLoad(const QString &path, bool initial)
+{
+    cancelLoad();                                     // a newer request supersedes any load still running
     const qint64 size = QFileInfo(path).size();
     auto *loader = reinterpret_cast<Scintilla::ILoader *>(sci(SCI_CREATELOADER, uintptr_t(size > 0 ? size : 0), 0));
-    if (!loader) { openPath(path); return; }                  // no loader available: plain synchronous load
-
-    // View-level state (language -> styles, wrap, title) can be prepared right now on the empty placeholder.
-    m_path = path;
-    applyWrapDefault(path);
-    setLanguageFor(path, size);
-    applyView();
-    updateTitle();                                            // the file name is in the title bar immediately
-    sci(SCI_SETREADONLY, 1);
-    m_loading = true;
+    if (!loader) { openPathSync(path); return; }      // no loader available: plain synchronous load
 
     auto job = std::make_shared<LoadJob>();
     job->loader = loader;
-    m_load = job;
-    QThread *t = QThread::create([job, path]{
+    job->path = path;
+    job->size = size;
+    job->id = ++m_loadSeq;
+
+    if (initial) {
+        // View-level state (language -> styles, wrap, title) can be prepared right now on the empty placeholder.
+        m_path = path;
+        applyWrapDefault(path);
+        setLanguageFor(path, size);
+        applyView();
+        updateTitle();                                // the file name is in the title bar immediately
+        job->prepared = true;
+    }
+    sci(SCI_SETREADONLY, 1);                          // nothing typed meanwhile can be lost to the swap
+    m_loading = true;
+    m_jobs.push_back(job);
+
+    QThread *t = QThread::create([job]{
         Scintilla::ILoader *ld = job->loader;
-        QFile f(path);
+        QFile f(job->path);
         if (!f.open(QIODevice::ReadOnly)) { job->error = f.errorString(); ld->Release(); job->loader = nullptr; return; }
         QByteArray buf(1 << 20, Qt::Uninitialized);
         for (;;) {
@@ -1002,42 +1038,59 @@ void MainWindow::startInitialLoad(const QString &path)
         job->doc = ld->ConvertToDocument();
     });
     job->thread = t;
-    connect(t, &QThread::finished, this, &MainWindow::finishInitialLoad);   // queued: runs on the GUI thread
+    connect(t, &QThread::finished, this, [this, job]{ finishLoad(job); });   // queued: runs on the GUI thread
     connect(t, &QThread::finished, t, &QObject::deleteLater);
     t->start();
 }
 
-void MainWindow::finishInitialLoad()
+void MainWindow::finishLoad(std::shared_ptr<LoadJob> job)
 {
-    const std::shared_ptr<LoadJob> job = std::move(m_load);
-    m_load.reset();
-    if (!job) return;
+    for (size_t i = 0; i < m_jobs.size(); ++i)
+        if (m_jobs[i] == job) { m_jobs.erase(m_jobs.begin() + i); break; }
+
+    if (job->id != m_loadSeq || job->cancel) {        // stale: superseded by a newer open / File > New
+        if (job->loader) job->loader->Release();      // finished but never adopted: free the document
+        job->loader = nullptr; job->doc = nullptr;
+        return;
+    }
     m_loading = false;
 
-    if (!job->doc) {                                          // read error: same outcome as a failed openPath at startup
+    if (!job->doc) {                                  // read error: the shown document is left as it was
         sci(SCI_SETREADONLY, 0);
-        showCritical(this, tr("GiLamp"), tr("Cannot open %1:\n%2").arg(m_path, job->error));
-        m_path.clear();
-        applyWrapDefault(QString());
-        setLanguageFor(QString());
-        applyView();
-        updateTitle();
+        showCritical(this, tr("GiLamp"), tr("Cannot open %1:\n%2").arg(job->path, job->error));
+        if (job->prepared) {                          // startup: same outcome as a failed open, an untitled document
+            m_path.clear();
+            applyWrapDefault(QString());
+            setLanguageFor(QString());
+            applyView();
+            updateTitle();
+        }
         return;
     }
 
     void *doc = job->doc;
-    job->doc = nullptr; job->loader = nullptr;                // ownership moves to the editor below
+    job->doc = nullptr; job->loader = nullptr;        // ownership moves to the editor below
     sci(SCI_SETDOCPOINTER, 0, reinterpret_cast<intptr_t>(doc));
     sci(SCI_RELEASEDOCUMENT, 0, reinterpret_cast<intptr_t>(doc));   // drop our reference, the editor holds its own
 
-    // Document-level settings belong to the Document, so the fresh one needs them again (initEditor set them on
-    // the placeholder). applyLexer() re-applies tab width / tabs-or-spaces, the lexer, keywords and fold properties.
+    // Document-level settings belong to the Document, so the fresh one needs them again.
+    // applyLexer() re-applies tab width / tabs-or-spaces, the lexer, keywords and fold properties.
     sci(SCI_SETCODEPAGE, SC_CP_UTF8);
     sci(SCI_SETINDENT, 0);
     sci(SCI_SETTABINDENTS, 1);
     sci(SCI_SETBACKSPACEUNINDENTS, 1);
-    applyLexer();
-    sci(SCI_SETUNDOCOLLECTION, 1);                            // loader documents start with undo collection off
+    if (job->prepared) {
+        applyLexer();
+    } else {
+        m_path = job->path;
+        hideResults();
+        applyWrapDefault(job->path);
+        const Languages::Lang *before = m_lang;
+        setLanguageFor(job->path, job->size);         // a changed language applies lexer + styles itself...
+        if (m_lang == before) applyLexer();           // ...otherwise the new document still needs its lexer
+        applyView();
+    }
+    sci(SCI_SETUNDOCOLLECTION, 1);                    // loader documents start with undo collection off
     sci(SCI_SETSAVEPOINT);
     sci(SCI_GOTOPOS, 0);
     updateLineMargin(true);
@@ -1050,15 +1103,22 @@ void MainWindow::finishInitialLoad()
 
 MainWindow::~MainWindow()
 {
-    // A load may still be running (window closed within the first second): stop it and free its document.
-    if (m_load) {
-        m_load->cancel = true;
-        if (m_load->thread) m_load->thread->wait();
-        if (m_load->loader) m_load->loader->Release();
+    // Loads may still be running (window closed within the first second): stop them and free their documents.
+    for (const auto &j : m_jobs) {
+        j->cancel = true;
+        if (j->thread) j->thread->wait();
+        if (j->loader) j->loader->Release();
     }
 }
 
 bool MainWindow::openPath(const QString &path)
+{
+    if (!m_ed) return false;
+    startLoad(path, false);
+    return true;
+}
+
+bool MainWindow::openPathSync(const QString &path)
 {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
@@ -1546,7 +1606,7 @@ void MainWindow::fillFileHistory(QMenu *m)
 
 void MainWindow::openRecent(const QString &path)
 {
-    if (!m_ed || m_loading) return;
+    if (!m_ed) return;
     promptMaybeSave([this, path](bool ok){
         if (!ok) return;
         if (!QFileInfo::exists(path)) {

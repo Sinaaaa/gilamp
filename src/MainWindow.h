@@ -42,8 +42,9 @@ private:
     intptr_t sci(unsigned msg, uintptr_t w = 0, intptr_t l = 0) const;
 
     void initEditor();
-    void startInitialLoad(const QString &path);   // startup file: read + build the document on a worker thread
-    void finishInitialLoad();                      // GUI thread: swap the finished document in
+    void startLoad(const QString &path, bool initial);   // read + build the document on a worker thread
+    void finishLoad(std::shared_ptr<LoadJob> job);        // GUI thread: swap the finished document in (or discard a stale one)
+    void cancelLoad();                                    // supersede every load in flight (open/new while loading)
     void startEditorInit();   // runs once: forces the first paint, then builds the editor
     void applyStyles();
     void applyLexer();
@@ -64,7 +65,8 @@ private:
     void doOpenFile();
     void newFile();
     void openFile();
-    bool openPath(const QString &path);
+    bool openPath(const QString &path);       // async: starts a threaded load
+    bool openPathSync(const QString &path);   // blocking fallback (no Scintilla loader available)
     void save();
     void saveAs();
     bool saveTo(const QString &path);
@@ -158,7 +160,8 @@ private:
     QMenu *m_fileHistMenu = nullptr, *m_searchHistMenu = nullptr;
     bool    m_externallyModified = false;
     bool    m_initArmed = false, m_initStarted = false;
-    std::shared_ptr<LoadJob> m_load;   // background load in flight (startup file only)
-    bool    m_loading = false;         // true until the loaded document is swapped in: edits/saves/opens are refused meanwhile
+    std::vector<std::shared_ptr<LoadJob>> m_jobs;   // background loads still running (usually 0 or 1)
+    quint64 m_loadSeq = 0;                          // "which load is current": only the job whose id == m_loadSeq may swap in
+    bool    m_loading = false;                      // current load not swapped in yet: the shown document is read-only, saves are refused
     bool    m_ignoreNextChange = false;
 };
