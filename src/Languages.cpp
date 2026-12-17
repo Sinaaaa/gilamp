@@ -386,10 +386,11 @@ const Lang *forFile(const QString &fileName)
     return nullptr;
 }
 
-const char *lineComment(const Lang *l)
+CommentStyle commentStyle(const Lang *l)
 {
-    if (!l) return nullptr;
-    static const struct { const char *name, *marker; } kMarkers[] = {
+    CommentStyle cs;
+    if (!l) return cs;
+    static const struct { const char *name, *marker; } kLine[] = {
         {"C/C++", "//"}, {"JavaScript", "//"}, {"QML", "//"}, {"Go", "//"}, {"Swift", "//"}, {"Kotlin", "//"},
         {"Dart", "//"}, {"Scala", "//"}, {"Objective-C", "//"}, {"Groovy", "//"}, {"PHP", "//"}, {"Rust", "//"},
         {"SCSS", "//"}, {"LESS", "//"},
@@ -398,9 +399,14 @@ const char *lineComment(const Lang *l)
         {"Makefile", "#"}, {"CMake", "#"}, {"Config", "#"}, {"YAML", "#"},
         {"Batch", "REM"},
     };
-    for (const auto &m : kMarkers)
-        if (std::strcmp(l->name, m.name) == 0) return m.marker;
-    return nullptr;
+    for (const auto &m : kLine)
+        if (std::strcmp(l->name, m.name) == 0) { cs.line = m.marker; return cs; }
+    static const struct { const char *name, *open, *close; } kBlock[] = {
+        {"CSS", "/*", "*/"}, {"HTML", "<!--", "-->"}, {"XML", "<!--", "-->"}, {"Markdown", "<!--", "-->"},
+    };
+    for (const auto &m : kBlock)
+        if (std::strcmp(l->name, m.name) == 0) { cs.open = m.open; cs.close = m.close; return cs; }
+    return cs;
 }
 
 const char *catKey(Cat c)

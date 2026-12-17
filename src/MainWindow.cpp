@@ -10,6 +10,10 @@
 #include <QContextMenuEvent>
 #include <QFontMetrics>
 #include <QMenu>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QMimeData>
 #include <cstring>
 
 #include <QAction>
@@ -42,6 +46,14 @@
 #include "Scintilla.h"
 #include "ScintillaEditBase.h"
 
+// Scintilla's paste first deletes the selection and then inserts the clipboard, so with an EMPTY clipboard
+// it would just delete the selected text. Every paste path checks this first.
+static bool clipboardHasText()
+{
+    const QMimeData *md = QGuiApplication::clipboard()->mimeData();
+    return md && md->hasText() && !md->text().isEmpty();
+}
+
 MainWindow::MainWindow(const QString &initialFile)
     : m_initialFile(initialFile)
 {
@@ -60,10 +72,13 @@ MainWindow::MainWindow(const QString &initialFile)
     edit->addAction(tr("Redo"),       QKeySequence::Redo,      this, [this]{ if (m_ed) sci(SCI_REDO); });
     edit->addAction(tr("Cut"),        QKeySequence::Cut,       this, [this]{ if (m_ed) sci(SCI_CUT); });
     edit->addAction(tr("Copy"),       QKeySequence::Copy,      this, [this]{ if (m_ed) sci(SCI_COPY); });
-    edit->addAction(tr("Paste"),      QKeySequence::Paste,     this, [this]{ if (m_ed) sci(SCI_PASTE); });
+    edit->addAction(tr("Paste"),      QKeySequence::Paste,     this, [this]{ if (m_ed && clipboardHasText()) sci(SCI_PASTE); });
     edit->addAction(tr("Select All"), QKeySequence::SelectAll, this, [this]{ if (m_ed) sci(SCI_SELECTALL); });
     edit->addAction(tr("Delete Word Before Cursor"), QKeySequence(Qt::CTRL | Qt::Key_K), this,
                     [this]{ if (m_ed) sci(SCI_DELWORDLEFT); });
+    edit->addSeparator();
+    edit->addAction(tr("Toggle Line Commentation"), QKeySequence(Qt::CTRL | Qt::Key_E), this, [this]{ editComment(2); });
+    edit->addSeparator();
     edit->addAction(tr("Preferences..."), QKeySequence::Preferences, this, &MainWindow::preferences);
 
     QMenu *view = menuBar()->addMenu(tr("View"));
@@ -352,6 +367,10 @@ void MainWindow::positionGrip()
 
 bool MainWindow::eventFilter(QObject *o, QEvent *e)
 {
+    // Ctrl+V / Shift+Insert straight to Scintilla (not through the Edit menu): same empty-clipboard rule
+    if (m_ed && o == m_ed && e->type() == QEvent::KeyPress
+            && static_cast<QKeyEvent *>(e)->matches(QKeySequence::Paste) && !clipboardHasText())
+        return true;
     if (m_ed && e->type() == QEvent::ContextMenu && (o == m_ed || o == m_ed->viewport())) {
         showEditorMenu(static_cast<QContextMenuEvent *>(e));
         return true;
@@ -748,7 +767,9 @@ void MainWindow::promptMaybeSave(std::function<void(bool)> done)
     auto *cancelBtn = box->addButton(tr("Cancel"), QMessageBox::RejectRole);
     // Compact: shrink the dialog's margins now the icon column is gone.
     if (auto *lay = box->layout()) lay->setContentsMargins(12, 10, 12, 10);
-    // Deliberately no setDefaultButton / setFocus / activateWindow: the WM decides.
+    // Discard is the default button (Enter). This only picks the button inside the box; there is still no
+    // setFocus / activateWindow / raise on the window itself: the WM decides.
+    box->setDefaultButton(discardBtn);
     // Exactly-once answer: buttonClicked and destroyed can both fire for
     // one box (button -> close -> delete). Without this guard `done`
     // could run twice and e.g. close() twice.
@@ -864,6 +885,19 @@ static void showCritical(QWidget *parent, const QString &title, const QString &t
     box->setWindowTitle(title);
     box->setText(text);
     box->setStandardButtons(QMessageBox::Ok);
+    box->show();
+}
+
+// Text-only notice: no icon and no stock-icon buttons; non-modal like every other prompt here.
+static void showNotice(QWidget *parent, const QString &text)
+{
+    auto *box = new QMessageBox(parent);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setWindowModality(Qt::NonModal);
+    box->setIcon(QMessageBox::NoIcon);
+    box->setWindowTitle(QStringLiteral("GiLamp"));
+    box->setText(text);
+    box->addButton(QMessageBox::tr("OK"), QMessageBox::AcceptRole);
     box->show();
 }
 
@@ -1314,12 +1348,12 @@ void MainWindow::showEditorMenu(QContextMenuEvent *ev)
     startGroup();
     if (hasSel && !readOnly) add(tr("Cut"), SCI_CUT);
     if (hasSel)              add(tr("Copy"), SCI_COPY);
-    if (sci(SCI_CANPASTE))   add(tr("Paste"), SCI_PASTE);
+    if (sci(SCI_CANPASTE) && clipboardHasText()) add(tr("Paste"), SCI_PASTE);
     if (hasSel && !readOnly) add(tr("Delete"), SCI_CLEAR);
     startGroup();
-    if (hasSel && !readOnly && Languages::lineComment(m_lang)) {        // only for languages with line comments
-        addFn(tr("Comment Line(s)"), [this]{ commentLines(true); });
-        if (selectionHasCommentedLine()) addFn(tr("Uncomment Line(s)"), [this]{ commentLines(false); });
+    if (hasSel && !readOnly) {                                          // hidden when not possible (the Edit menu explains why instead)
+        if (commentProblem(true).isEmpty())  addFn(tr("Comment Line(s)"),   [this]{ commentLines(true); });
+        if (commentProblem(false).isEmpty()) addFn(tr("Uncomment Line(s)"), [this]{ commentLines(false); });
     }
     startGroup();
     if (sci(SCI_GETLENGTH) > 0) add(tr("Select All"), SCI_SELECTALL);
@@ -1428,6 +1462,14 @@ void MainWindow::applyWrapDefault(const QString &path)
 }
 
 // ---------------------------------------------------------------- comment / uncomment
+// Line-comment languages: Comment adds ONE marker (plus a space) to every non-blank selected line, even to lines that
+// already start with one ("// x" -> "// // x"); Uncomment removes exactly ONE marker (and one following space) from
+// each line that starts with one. Comment followed by Uncomment therefore restores the text exactly.
+// Block-comment-only languages (CSS, HTML, XML, Markdown): every non-blank line is wrapped on its own
+// ("/* x */"); Comment is refused when the selection already contains a marker (nesting would break the file),
+// Uncomment unwraps such lines, or a multi-line comment whose first line opens and last line closes it.
+// All lines share one insertion column (the least indented non-blank line). One undo step.
+
 // The lines a selection touches. A selection that ends at the very start of a line does not include that line.
 void MainWindow::selectedLines(intptr_t &first, intptr_t &last) const
 {
@@ -1437,63 +1479,179 @@ void MainWindow::selectedLines(intptr_t &first, intptr_t &last) const
     if (last > first && b == sci(SCI_POSITIONFROMLINE, last)) --last;
 }
 
-bool MainWindow::selectionHasCommentedLine() const
+bool MainWindow::lineBlank(intptr_t l) const
 {
-    const char *marker = Languages::lineComment(m_lang);
-    if (!m_ed || !marker) return false;
-    const int mlen = int(std::strlen(marker));
-    intptr_t l1, l2;
-    selectedLines(l1, l2);
-    for (intptr_t l = l1; l <= l2; ++l) {
-        const intptr_t p = sci(SCI_GETLINEINDENTPOSITION, l);
-        bool match = true;
-        for (int i = 0; i < mlen && match; ++i)
-            match = char(sci(SCI_GETCHARAT, p + i)) == marker[i];
-        if (match) return true;                                        // first hit is enough for the menu
-    }
-    return false;
+    return sci(SCI_GETLINEINDENTPOSITION, l) >= sci(SCI_GETLINEENDPOSITION, l);
 }
 
-// Comment adds ONE marker (plus a space) to every non-blank selected line, even to lines that already start with
-// one, so "// x" becomes "// // x". Uncomment removes exactly ONE marker (and one following space) from each line
-// that starts with one, so "// // // x" becomes "// // x". Comment followed by Uncomment therefore restores the
-// original text exactly, whatever mix of code and comments the block had. All lines share one insertion column
-// (the least indented non-blank line), so relative indentation survives. One undo step.
+bool MainWindow::textAt(intptr_t pos, const char *s) const
+{
+    for (int i = 0; s[i]; ++i)
+        if (char(sci(SCI_GETCHARAT, pos + i)) != s[i]) return false;
+    return true;
+}
+
+intptr_t MainWindow::lastNonWsEnd(intptr_t l) const        // end (exclusive) of the last non-space/tab character
+{
+    intptr_t e = sci(SCI_GETLINEENDPOSITION, l);
+    const intptr_t s = sci(SCI_POSITIONFROMLINE, l);
+    while (e > s) {
+        const char c = char(sci(SCI_GETCHARAT, e - 1));
+        if (c != ' ' && c != '\t') break;
+        --e;
+    }
+    return e;
+}
+
+bool MainWindow::blockLineCommented(intptr_t l, const Languages::CommentStyle &cs) const
+{
+    if (lineBlank(l)) return false;
+    const intptr_t first = sci(SCI_GETLINEINDENTPOSITION, l), end = lastNonWsEnd(l);
+    const intptr_t ol = intptr_t(std::strlen(cs.open)), cl = intptr_t(std::strlen(cs.close));
+    if (!textAt(first, cs.open)) return false;
+    if (end - cl < first + ol) return false;                   // opener and closer must not overlap
+    return textAt(end - cl, cs.close);
+}
+
+// One comment over several lines: the first non-blank line starts with the opener, the last one ends with the closer.
+bool MainWindow::multiLineBlockCommented(intptr_t l1, intptr_t l2, const Languages::CommentStyle &cs,
+                                         intptr_t *firstLine, intptr_t *lastLine) const
+{
+    intptr_t f = l1, t = l2;
+    while (f <= l2 && lineBlank(f)) ++f;
+    while (t >= l1 && lineBlank(t)) --t;
+    if (f >= t) return false;                                  // a single line is the per-line case
+    const intptr_t cl = intptr_t(std::strlen(cs.close));
+    const intptr_t end = lastNonWsEnd(t);
+    if (!textAt(sci(SCI_GETLINEINDENTPOSITION, f), cs.open)) return false;
+    if (end - cl < sci(SCI_POSITIONFROMLINE, t) || !textAt(end - cl, cs.close)) return false;
+    if (firstLine) *firstLine = f;
+    if (lastLine) *lastLine = t;
+    return true;
+}
+
+bool MainWindow::allSelectedCommented() const              // used by Toggle: uncomment only if nothing would be left uncommented
+{
+    const Languages::CommentStyle cs = Languages::commentStyle(m_lang);
+    if (!m_ed || (!cs.line && !cs.open)) return false;
+    intptr_t l1, l2;
+    selectedLines(l1, l2);
+    if (!cs.line && multiLineBlockCommented(l1, l2, cs)) return true;
+    bool any = false;
+    for (intptr_t l = l1; l <= l2; ++l) {
+        if (lineBlank(l)) continue;
+        any = true;
+        const bool c = cs.line ? textAt(sci(SCI_GETLINEINDENTPOSITION, l), cs.line) : blockLineCommented(l, cs);
+        if (!c) return false;
+    }
+    return any;
+}
+
+// "" when the action can be done; otherwise a short reason. The right-click menu hides the item, the Edit menu shows the reason.
+QString MainWindow::commentProblem(bool comment) const
+{
+    if (!m_ed) return tr("There is no document.");
+    if (sci(SCI_GETREADONLY)) return tr("The document is read only.");
+    const Languages::CommentStyle cs = Languages::commentStyle(m_lang);
+    if (!cs.line && !cs.open) return tr("This file type has no comment syntax.");
+    if (sci(SCI_GETSELECTIONEND) <= sci(SCI_GETSELECTIONSTART))
+        return comment ? tr("Select the lines to comment first.") : tr("Select the lines to uncomment first.");
+    intptr_t l1, l2;
+    selectedLines(l1, l2);
+    bool anyText = false;
+    for (intptr_t l = l1; l <= l2 && !anyText; ++l) anyText = !lineBlank(l);
+    if (!anyText) return tr("The selected lines are blank.");
+
+    if (cs.line) {
+        if (comment) return QString();
+        for (intptr_t l = l1; l <= l2; ++l)
+            if (!lineBlank(l) && textAt(sci(SCI_GETLINEINDENTPOSITION, l), cs.line)) return QString();
+        return tr("None of the selected lines is commented.");
+    }
+    if (comment) {                                             // wrapping a line that holds a marker would nest comments
+        const intptr_t s = sci(SCI_POSITIONFROMLINE, l1), e = sci(SCI_GETLINEENDPOSITION, l2);
+        sci(SCI_SETSEARCHFLAGS, 0);
+        for (const char *marker : { cs.open, cs.close }) {
+            sci(SCI_SETTARGETRANGE, s, e);
+            if (sci(SCI_SEARCHINTARGET, uintptr_t(std::strlen(marker)), reinterpret_cast<intptr_t>(marker)) >= 0)
+                return tr("The selection already contains comment markers (%1 %2). Uncomment it first.")
+                           .arg(QString::fromLatin1(cs.open), QString::fromLatin1(cs.close));
+        }
+        return QString();
+    }
+    for (intptr_t l = l1; l <= l2; ++l)
+        if (blockLineCommented(l, cs)) return QString();
+    if (multiLineBlockCommented(l1, l2, cs)) return QString();
+    return tr("None of the selected lines is commented.");
+}
+
 void MainWindow::commentLines(bool comment)
 {
-    const char *marker = Languages::lineComment(m_lang);
-    if (!m_ed || !marker || sci(SCI_GETREADONLY)) return;
-    const int mlen = int(std::strlen(marker));
+    const Languages::CommentStyle cs = Languages::commentStyle(m_lang);
+    if (!m_ed || (!cs.line && !cs.open) || sci(SCI_GETREADONLY)) return;
     intptr_t l1, l2;
     selectedLines(l1, l2);
 
     sci(SCI_BEGINUNDOACTION);
     if (comment) {
-        intptr_t col = -1;
+        intptr_t col = -1;                                     // shared insertion column (bytes): the least indented non-blank line
         for (intptr_t l = l1; l <= l2; ++l) {
-            const intptr_t ip = sci(SCI_GETLINEINDENTPOSITION, l);
-            if (ip >= sci(SCI_GETLINEENDPOSITION, l)) continue;       // blank line: left alone
-            const intptr_t c = ip - sci(SCI_POSITIONFROMLINE, l);
+            if (lineBlank(l)) continue;
+            const intptr_t c = sci(SCI_GETLINEINDENTPOSITION, l) - sci(SCI_POSITIONFROMLINE, l);
             col = (col < 0) ? c : std::min(col, c);
         }
         if (col >= 0) {
-            const QByteArray ins = QByteArray(marker) + ' ';
+            const QByteArray open  = QByteArray(cs.line ? cs.line : cs.open) + ' ';
+            const QByteArray close = cs.line ? QByteArray() : QByteArray(" ") + cs.close;
             for (intptr_t l = l1; l <= l2; ++l) {
-                if (sci(SCI_GETLINEINDENTPOSITION, l) >= sci(SCI_GETLINEENDPOSITION, l)) continue;
-                sci(SCI_INSERTTEXT, uintptr_t(sci(SCI_POSITIONFROMLINE, l) + col), reinterpret_cast<intptr_t>(ins.constData()));
+                if (lineBlank(l)) continue;
+                const intptr_t at = sci(SCI_POSITIONFROMLINE, l) + col;
+                if (!close.isEmpty())                          // closer first: it sits later in the line, so `at` stays valid
+                    sci(SCI_INSERTTEXT, uintptr_t(sci(SCI_GETLINEENDPOSITION, l)), reinterpret_cast<intptr_t>(close.constData()));
+                sci(SCI_INSERTTEXT, uintptr_t(at), reinterpret_cast<intptr_t>(open.constData()));
             }
         }
-    } else {
+    } else if (cs.line) {
+        const int mlen = int(std::strlen(cs.line));
         for (intptr_t l = l1; l <= l2; ++l) {
             const intptr_t p = sci(SCI_GETLINEINDENTPOSITION, l);
-            bool match = true;
-            for (int i = 0; i < mlen && match; ++i)
-                match = char(sci(SCI_GETCHARAT, p + i)) == marker[i];
-            if (!match) continue;
+            if (lineBlank(l) || !textAt(p, cs.line)) continue;
             const int len = mlen + (char(sci(SCI_GETCHARAT, p + mlen)) == ' ' ? 1 : 0);
             sci(SCI_DELETERANGE, uintptr_t(p), len);
+        }
+    } else {
+        const intptr_t ol = intptr_t(std::strlen(cs.open)), cl = intptr_t(std::strlen(cs.close));
+        // unwrap `open ... close` from one position pair; removes one space inside each marker if present
+        const auto unwrap = [&](intptr_t firstPos, intptr_t endPos, bool opener, bool closer){
+            if (closer) {
+                intptr_t cs0 = endPos - cl, n = cl;
+                if (cs0 - 1 >= firstPos + (opener ? ol : 0) && char(sci(SCI_GETCHARAT, cs0 - 1)) == ' ') { --cs0; ++n; }
+                sci(SCI_DELETERANGE, uintptr_t(cs0), n);       // closer first (later in the line)
+            }
+            if (opener)
+                sci(SCI_DELETERANGE, uintptr_t(firstPos), ol + (char(sci(SCI_GETCHARAT, firstPos + ol)) == ' ' ? 1 : 0));
+        };
+        bool any = false;
+        for (intptr_t l = l1; l <= l2; ++l)
+            if (blockLineCommented(l, cs)) {
+                unwrap(sci(SCI_GETLINEINDENTPOSITION, l), lastNonWsEnd(l), true, true);
+                any = true;
+            }
+        intptr_t f = 0, t = 0;
+        if (!any && multiLineBlockCommented(l1, l2, cs, &f, &t)) {
+            unwrap(sci(SCI_GETLINEINDENTPOSITION, t), lastNonWsEnd(t), false, true);                // closer on the last line (first pos only guards the space check)
+            unwrap(sci(SCI_GETLINEINDENTPOSITION, f), 0, true, false);                            // opener on the first line
         }
     }
     sci(SCI_ENDUNDOACTION);
     sci(SCI_SETSEL, sci(SCI_POSITIONFROMLINE, l1), sci(SCI_GETLINEENDPOSITION, l2));   // keep the lines selected for the next action
+}
+
+// Edit menu entry point: mode 0 comment, 1 uncomment, 2 toggle (Geany's Ctrl+E).
+void MainWindow::editComment(int mode)
+{
+    if (mode == 2) mode = allSelectedCommented() ? 1 : 0;
+    const QString why = commentProblem(mode == 0);
+    if (!why.isEmpty()) { showNotice(this, why); return; }
+    commentLines(mode == 0);
 }

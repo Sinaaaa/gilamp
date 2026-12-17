@@ -57,7 +57,9 @@ const Lang *forFile(const QString &fileName);
 // Key used for a category in theme files ("keyword", "function", ...)
 const char *catKey(Cat c);
 
-// Line-comment marker of a language ("//", "#", "--", "REM"); nullptr = none (plain text, JSON, HTML, CSS, ...)
-const char *lineComment(const Lang *l);
+// How a language writes comments. `line` set: line comments ("//", "#", "--", "REM").
+// Only `open`/`close` set: block comments only ("/* */", "<!-- -->"). All null: no comment syntax (plain text, JSON, ...).
+struct CommentStyle { const char *line = nullptr; const char *open = nullptr; const char *close = nullptr; };
+CommentStyle commentStyle(const Lang *l);
 
 } // namespace Languages

@@ -21,7 +21,7 @@ class SearchDialog;
 class ReplaceDialog;
 struct SearchOptions;
 class SearchResultsPanel;
-namespace Languages { struct Lang; }
+namespace Languages { struct Lang; struct CommentStyle; }
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -75,9 +75,17 @@ private:
     void applyWrapDefault(const QString &path);
     void openRecent(const QString &path);
     void showEditorMenu(QContextMenuEvent *ev);
+    // comment / uncomment (right-click menu + Edit menu)
     void selectedLines(intptr_t &first, intptr_t &last) const;
-    bool selectionHasCommentedLine() const;
+    bool lineBlank(intptr_t line) const;
+    bool textAt(intptr_t pos, const char *s) const;
+    intptr_t lastNonWsEnd(intptr_t line) const;
+    bool blockLineCommented(intptr_t line, const Languages::CommentStyle &cs) const;
+    bool multiLineBlockCommented(intptr_t l1, intptr_t l2, const Languages::CommentStyle &cs, intptr_t *firstLine = nullptr, intptr_t *lastLine = nullptr) const;
+    bool allSelectedCommented() const;
+    QString commentProblem(bool comment) const;   // "" = possible, otherwise the reason it is not
     void commentLines(bool comment);
+    void editComment(int mode);                    // 0 comment, 1 uncomment, 2 toggle: shows the reason when not possible
     void selectMatch(intptr_t start, intptr_t end);
     bool findWith(const SearchOptions &o, bool forward);
     void showReplace();
