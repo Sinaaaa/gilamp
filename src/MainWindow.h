@@ -102,6 +102,7 @@ private:
     void showResultsBar(int percent, bool onlyIfHidden);
     void applySearchFont();
     void hideResults();
+    void toggleSearchPanel();   // View menu / Ctrl+B: show or hide the search results panel
     void syncHScrollInset();
     void installScrollEdgeGrab(); // expand handle hit-test to full bar width (stylesheet leaves a dead outer column)
     void rubberStop();
@@ -144,10 +145,11 @@ private:
     QLabel *m_toast = nullptr;         // brief "File Saved" / "Replaced N strings"
     QTimer *m_toastTimer = nullptr;    // NEW: single-shot 500 ms timer, restarted on every showToast()
     QAction *m_saveAct = nullptr;
-    QAction *m_wrapAct = nullptr, *m_guideAct = nullptr;   // View menu: the text carries the state (◇ off / ◆ on)
+    QAction *m_wrapAct = nullptr, *m_guideAct = nullptr, *m_searchPanelAct = nullptr;   // View menu: the text carries the state (◇ off / ◆ on)
     bool    m_wrap = false;          // not saved: off again on every start (except plain .txt files, see applyWrapDefault)
     bool    m_wrapUserSet = false;   // true once the View menu toggled it: then the choice sticks for the session
     bool    m_guides = true;       // not saved: on again on every start
+    bool    m_searchPanel = false; // not saved: off again on every start; synced by showResultsBar/hideResults
     QMenu *m_fileHistMenu = nullptr, *m_searchHistMenu = nullptr;
     bool    m_externallyModified = false;
     bool    m_initArmed = false, m_initStarted = false;

@@ -100,7 +100,10 @@ MainWindow::MainWindow(const QString &initialFile)
     connect(m_wrapAct, &QAction::triggered, this, [this]{ m_wrap = !m_wrap; m_wrapUserSet = true; applyView(); });
     m_guideAct = view->addAction(QString());
     connect(m_guideAct, &QAction::triggered, this, [this]{ m_guides = !m_guides; applyView(); });
-    applyView();    // sets the two menu texts (no editor yet: nothing else happens)
+    m_searchPanelAct = view->addAction(QString());
+    m_searchPanelAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
+    connect(m_searchPanelAct, &QAction::triggered, this, &MainWindow::toggleSearchPanel);
+    applyView();    // sets the three menu texts (no editor yet: nothing else happens)
 
     QMenu *search = menuBar()->addMenu(tr("Search"));
     search->addAction(tr("Find..."),        QKeySequence::Find,         this, &MainWindow::showFind);
@@ -1658,9 +1661,18 @@ void MainWindow::applySearchFont()
     m_results->setResultFont(f);
 }
 
+void MainWindow::toggleSearchPanel()
+{
+    if (!m_ed) return;   // actions no-op until the editor exists, like the rest of the menus
+    if (m_searchPanel) { hideResults(); m_ed->setFocus(); }
+    else { ensureResults(); showResultsBar(m_cfg.searchHeightPct, false); }   // empty panel is fine
+}
+
 void MainWindow::hideResults()
 {
+    m_searchPanel = false;
     if (m_results) m_results->hide();
+    applyView();   // keep the View menu diamond truthful
 }
 
 void MainWindow::ensureResults()
@@ -1685,6 +1697,8 @@ void MainWindow::ensureResults()
 void MainWindow::showResultsBar(int percent, bool onlyIfHidden)
 {
     if (!m_results) return;
+    m_searchPanel = true;
+    applyView();   // keep the View menu diamond truthful, even on the early return below
     // A bar the user dragged down to a sliver counts as "closed" for the next search.
     if (onlyIfHidden && !m_results->isHidden() && m_results->height() > 30) return;
     m_results->show();
@@ -1925,13 +1939,14 @@ void MainWindow::showHistoricalSearch(const QString &query, bool inSelection, co
     showResultsBar(m_cfg.searchHeightPct, true);
 }
 
-// View menu: the state lives in two bools and is shown by swapping the label text (U+25C7 off / U+25C6 on).
-// Nothing here is saved: wrapping is off and indentation guides are on at every start.
+// View menu: the state lives in bools and is shown by swapping the label text (U+25C7 off / U+25C6 on).
+// Nothing here is saved: wrapping and the search panel are off, indentation guides on, at every start.
 void MainWindow::applyView()
 {
     const auto mark = [](bool on){ return QString(QChar(on ? 0x25C6 : 0x25C7)); };
     if (m_wrapAct)    m_wrapAct->setText(tr("Line Wrapping %1").arg(mark(m_wrap)));
     if (m_guideAct) m_guideAct->setText(tr("Indentation Guides %1").arg(mark(m_guides)));
+    if (m_searchPanelAct) m_searchPanelAct->setText(tr("Toggle Search Panel %1").arg(mark(m_searchPanel)));
     if (!m_ed) return;
     sci(SCI_SETWRAPMODE, m_wrap ? SC_WRAP_WORD : SC_WRAP_NONE);
     sci(SCI_SETINDENTATIONGUIDES, m_guides ? SC_IV_LOOKFORWARD : SC_IV_NONE);   // every language, plain text included
