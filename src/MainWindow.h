@@ -1,6 +1,7 @@
 #pragma once
 #include <QElapsedTimer>
 #include <functional>
+#include <memory>
 #include <vector>
 #include <QMainWindow>
 #include "Config.h"
@@ -23,11 +24,13 @@ class ReplaceDialog;
 struct SearchOptions;
 class SearchResultsPanel;
 namespace Languages { struct Lang; struct CommentStyle; }
+struct LoadJob;   // background file load (MainWindow.cpp)
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     explicit MainWindow(const QString &initialFile = QString());
+    ~MainWindow() override;
 
 protected:
     void closeEvent(QCloseEvent *e) override;
@@ -39,6 +42,8 @@ private:
     intptr_t sci(unsigned msg, uintptr_t w = 0, intptr_t l = 0) const;
 
     void initEditor();
+    void startInitialLoad(const QString &path);   // startup file: read + build the document on a worker thread
+    void finishInitialLoad();                      // GUI thread: swap the finished document in
     void startEditorInit();   // runs once: forces the first paint, then builds the editor
     void applyStyles();
     void applyLexer();
@@ -153,5 +158,7 @@ private:
     QMenu *m_fileHistMenu = nullptr, *m_searchHistMenu = nullptr;
     bool    m_externallyModified = false;
     bool    m_initArmed = false, m_initStarted = false;
+    std::shared_ptr<LoadJob> m_load;   // background load in flight (startup file only)
+    bool    m_loading = false;         // true until the loaded document is swapped in: edits/saves/opens are refused meanwhile
     bool    m_ignoreNextChange = false;
 };

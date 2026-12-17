@@ -24,7 +24,10 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QIcon>
+#include <QThread>
 #include <QWindow>
+#include <atomic>
+#include <memory>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -43,6 +46,7 @@
 #include <string>
 
 #include "ILexer.h"
+#include "ILoader.h"
 #include "Lexilla.h"
 #include "SciLexer.h"
 #include "Scintilla.h"
@@ -167,8 +171,16 @@ void MainWindow::startEditorInit()
     if (m_initStarted) return;
     m_initStarted = true;
     if (QWindow *w = windowHandle()) w->removeEventFilter(this);
-    repaint();                                              // the window is exposed now: paint + commit the first frame synchronously
-    QTimer::singleShot(0, this, &MainWindow::initEditor);   // one more loop turn so that frame is really handed to the display
+    // Qt only hands a painted frame to the X server / Wayland compositor when the event loop goes idle. The work
+    // below blocks the loop, so without this the frame sat in Qt's output queue and the user saw the bare
+    // window-manager frame until the work was done (hit on awesomeWM/Xorg and qtile/Wayland).
+    //  1st sync: let a tiling WM's resize/expose land, so the frame is painted at its FINAL size
+    //  repaint:  paint the whole window synchronously
+    //  2nd sync: push that frame out to the display server now
+    QGuiApplication::sync();
+    repaint();
+    QGuiApplication::sync();
+    QTimer::singleShot(0, this, &MainWindow::initEditor);
 }
 
 void MainWindow::initEditor()
@@ -208,7 +220,7 @@ void MainWindow::initEditor()
 
     if (!m_initialFile.isEmpty()) {
         if (QFileInfo::exists(m_initialFile)) {
-            openPath(m_initialFile);
+            startInitialLoad(m_initialFile);       // threaded: the window stays responsive while a big file loads
         } else {                                   // `gilamp newfile.cpp`: start a new document with that name
             m_path = QFileInfo(m_initialFile).absoluteFilePath();
             setLanguageFor(m_path);
@@ -876,7 +888,7 @@ void MainWindow::closeEvent(QCloseEvent *e)
 
 void MainWindow::newFile()
 {
-    if (!m_ed) return;
+    if (!m_ed || m_loading) return;
     promptMaybeSave([this](bool ok){ if (ok) doNewFile(); });
 }
 
@@ -898,7 +910,7 @@ void MainWindow::doNewFile()
 
 void MainWindow::openFile()
 {
-    if (!m_ed) return;
+    if (!m_ed || m_loading) return;
     promptMaybeSave([this](bool ok){ if (ok) doOpenFile(); });
 }
 
@@ -942,6 +954,110 @@ static void showNotice(QWidget *parent, const QString &text)
     box->show();
 }
 
+// ---------------------------------------------------------------- threaded startup load
+// Scintilla's ILoader (SCI_CREATELOADER) exists for exactly this: a separate Document that a worker thread fills
+// and line-splits without touching the editor. The GUI thread only creates the loader (cheap) and, once the
+// worker is done, swaps the finished document in with SCI_SETDOCPOINTER (O(1)). The window is shown, painted and
+// responsive the whole time; the editor is read-only (empty) until the swap, and save/open/new are refused.
+struct LoadJob {
+    Scintilla::ILoader *loader = nullptr;   // nulled once released
+    void *doc = nullptr;                    // Document* from ConvertToDocument(); NOT an ILoader* (multiple inheritance)
+    QString error;
+    std::atomic<bool> cancel{false};
+    QPointer<QThread> thread;
+};
+
+void MainWindow::startInitialLoad(const QString &path)
+{
+    const qint64 size = QFileInfo(path).size();
+    auto *loader = reinterpret_cast<Scintilla::ILoader *>(sci(SCI_CREATELOADER, uintptr_t(size > 0 ? size : 0), 0));
+    if (!loader) { openPath(path); return; }                  // no loader available: plain synchronous load
+
+    // View-level state (language -> styles, wrap, title) can be prepared right now on the empty placeholder.
+    m_path = path;
+    applyWrapDefault(path);
+    setLanguageFor(path, size);
+    applyView();
+    updateTitle();                                            // the file name is in the title bar immediately
+    sci(SCI_SETREADONLY, 1);
+    m_loading = true;
+
+    auto job = std::make_shared<LoadJob>();
+    job->loader = loader;
+    m_load = job;
+    QThread *t = QThread::create([job, path]{
+        Scintilla::ILoader *ld = job->loader;
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) { job->error = f.errorString(); ld->Release(); job->loader = nullptr; return; }
+        QByteArray buf(1 << 20, Qt::Uninitialized);
+        for (;;) {
+            if (job->cancel) { ld->Release(); job->loader = nullptr; return; }
+            const qint64 n = f.read(buf.data(), buf.size());
+            if (n < 0) { job->error = f.errorString(); ld->Release(); job->loader = nullptr; return; }
+            if (n == 0) break;
+            if (ld->AddData(buf.constData(), Sci_Position(n)) != SC_STATUS_OK) {
+                job->error = QStringLiteral("Out of memory"); ld->Release(); job->loader = nullptr; return;
+            }
+        }
+        job->doc = ld->ConvertToDocument();
+    });
+    job->thread = t;
+    connect(t, &QThread::finished, this, &MainWindow::finishInitialLoad);   // queued: runs on the GUI thread
+    connect(t, &QThread::finished, t, &QObject::deleteLater);
+    t->start();
+}
+
+void MainWindow::finishInitialLoad()
+{
+    const std::shared_ptr<LoadJob> job = std::move(m_load);
+    m_load.reset();
+    if (!job) return;
+    m_loading = false;
+
+    if (!job->doc) {                                          // read error: same outcome as a failed openPath at startup
+        sci(SCI_SETREADONLY, 0);
+        showCritical(this, tr("GiLamp"), tr("Cannot open %1:\n%2").arg(m_path, job->error));
+        m_path.clear();
+        applyWrapDefault(QString());
+        setLanguageFor(QString());
+        applyView();
+        updateTitle();
+        return;
+    }
+
+    void *doc = job->doc;
+    job->doc = nullptr; job->loader = nullptr;                // ownership moves to the editor below
+    sci(SCI_SETDOCPOINTER, 0, reinterpret_cast<intptr_t>(doc));
+    sci(SCI_RELEASEDOCUMENT, 0, reinterpret_cast<intptr_t>(doc));   // drop our reference, the editor holds its own
+
+    // Document-level settings belong to the Document, so the fresh one needs them again (initEditor set them on
+    // the placeholder). applyLexer() re-applies tab width / tabs-or-spaces, the lexer, keywords and fold properties.
+    sci(SCI_SETCODEPAGE, SC_CP_UTF8);
+    sci(SCI_SETINDENT, 0);
+    sci(SCI_SETTABINDENTS, 1);
+    sci(SCI_SETBACKSPACEUNINDENTS, 1);
+    applyLexer();
+    sci(SCI_SETUNDOCOLLECTION, 1);                            // loader documents start with undo collection off
+    sci(SCI_SETSAVEPOINT);
+    sci(SCI_GOTOPOS, 0);
+    updateLineMargin(true);
+    setExternallyModified(false);
+    watchCurrentPath();
+    updateTitle();
+    const QString path = m_path;
+    QTimer::singleShot(0, [path]{ FileHistory::add(path); });
+}
+
+MainWindow::~MainWindow()
+{
+    // A load may still be running (window closed within the first second): stop it and free its document.
+    if (m_load) {
+        m_load->cancel = true;
+        if (m_load->thread) m_load->thread->wait();
+        if (m_load->loader) m_load->loader->Release();
+    }
+}
+
 bool MainWindow::openPath(const QString &path)
 {
     QFile f(path);
@@ -977,6 +1093,7 @@ bool MainWindow::openPath(const QString &path)
 
 void MainWindow::save()
 {
+    if (m_loading) return;      // the buffer is still the empty placeholder: saving now would overwrite the file with nothing
     if (m_path.isEmpty() || m_externallyModified)
         saveAs();
     else
@@ -985,6 +1102,7 @@ void MainWindow::save()
 
 void MainWindow::saveAs()
 {
+    if (m_loading) return;
     saveAsWithCallback([](bool){});
 }
 
@@ -1009,7 +1127,7 @@ void MainWindow::saveAsWithCallback(std::function<void(bool)> done)
 
 bool MainWindow::saveTo(const QString &path)
 {
-    if (!m_ed) return false;
+    if (!m_ed || m_loading) return false;
     if (m_externallyModified && path == m_path)
         return false;
 
@@ -1428,7 +1546,7 @@ void MainWindow::fillFileHistory(QMenu *m)
 
 void MainWindow::openRecent(const QString &path)
 {
-    if (!m_ed) return;
+    if (!m_ed || m_loading) return;
     promptMaybeSave([this, path](bool ok){
         if (!ok) return;
         if (!QFileInfo::exists(path)) {
