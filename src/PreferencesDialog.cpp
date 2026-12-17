@@ -27,8 +27,6 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_searchSize = new QSpinBox(this); m_searchSize->setRange(4, 96); m_searchSize->setValue(cfg.searchFontSize);
     m_searchHeight = new QSpinBox(this); m_searchHeight->setRange(5, 80); m_searchHeight->setSuffix(tr(" %"));
     m_searchHeight->setValue(cfg.searchHeightPct);
-    m_replaceHeight = new QSpinBox(this); m_replaceHeight->setRange(5, 80); m_replaceHeight->setSuffix(tr(" %"));
-    m_replaceHeight->setValue(cfg.replaceHeightPct);
     m_hotSwap = new QCheckBox(tr("Code colours: swap green to orange, purple to pink"), this);
     m_hotSwap->setChecked(cfg.hotSwap);
     m_rbSpeed = new QSpinBox(this); m_rbSpeed->setRange(1, 500); m_rbSpeed->setSuffix(tr(" lines/s"));
@@ -46,7 +44,6 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     menuForm->addRow(tr("Horizontal margin:"), m_menuMarginH); menuForm->addRow(tr("Vertical margin:"), m_menuMarginV);
     auto *searchForm = new QFormLayout; searchForm->addRow(tr("Font:"), m_searchFont); searchForm->addRow(tr("Size:"), m_searchSize);
     searchForm->addRow(tr("Height after search:"), m_searchHeight);
-    searchForm->addRow(tr("Height after replace:"), m_replaceHeight);
     auto *scrollForm = new QFormLayout;
     scrollForm->addRow(tr("Rubberband scrolling speed:"), m_rbSpeed);
     scrollForm->addRow(tr("Rubberband S. speed multiplier:"), m_rbMult);
@@ -98,7 +95,7 @@ void PreferencesDialog::apply(Config &cfg) const
     cfg.menuFontFamily = m_menuFont->currentFont().family(); cfg.menuFontSize = m_menuSize->value();
     cfg.menuMarginH = m_menuMarginH->value(); cfg.menuMarginV = m_menuMarginV->value();
     cfg.searchFontFamily = m_searchFont->currentFont().family(); cfg.searchFontSize = m_searchSize->value();
-    cfg.searchHeightPct = m_searchHeight->value(); cfg.replaceHeightPct = m_replaceHeight->value();
+    cfg.searchHeightPct = m_searchHeight->value();
     cfg.theme = m_theme->currentText(); cfg.hotSwap = m_hotSwap->isChecked();
     cfg.rubberSpeed = m_rbSpeed->value(); cfg.rubberMultiplier = m_rbMult->value();
 }

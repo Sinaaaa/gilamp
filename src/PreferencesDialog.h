@@ -39,7 +39,7 @@ private:
     QFontComboBox *m_gutterFont; QSpinBox *m_gutterSize;
     QFontComboBox *m_menuFont; QSpinBox *m_menuSize; QSpinBox *m_menuMarginH; QSpinBox *m_menuMarginV;
     QFontComboBox *m_searchFont; QSpinBox *m_searchSize;
-    QSpinBox *m_searchHeight; QSpinBox *m_replaceHeight;
+    QSpinBox *m_searchHeight;
     ThemeComboBox *m_theme;
     QCheckBox *m_hotSwap;
     QSpinBox *m_rbSpeed; QDoubleSpinBox *m_rbMult;

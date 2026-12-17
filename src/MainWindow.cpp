@@ -1783,7 +1783,7 @@ void MainWindow::replaceAll(bool selectionOnly)
         ensureResults();
         m_results->setMessage(tr("Replace \"%1\" with \"%2\"").arg(o.text, m_replDlg->replacement()),
                               tr("Invalid regular expression"));
-        showResultsBar(m_cfg.replaceHeightPct, false);
+        showResultsBar(m_cfg.searchHeightPct, false);
     } else {
         // Brief orange toast instead of the results bar for a successful replace.
         showToast(count == 1 ? tr("Replaced 1 String") : tr("Replaced %1 Strings").arg(count));

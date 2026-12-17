@@ -28,7 +28,6 @@ void Config::load()
     searchFontFamily = s.value(QStringLiteral("SearchBar/fontFamily"), searchFontFamily).toString();
     searchFontSize   = qBound(4, s.value(QStringLiteral("SearchBar/fontSize"), searchFontSize).toInt(), 96);
     searchHeightPct  = qBound(5, s.value(QStringLiteral("SearchBar/searchHeightPercent"), searchHeightPct).toInt(), 80);
-    replaceHeightPct = qBound(5, s.value(QStringLiteral("SearchBar/replaceHeightPercent"), replaceHeightPct).toInt(), 80);
 }
 void Config::save() const
 {
@@ -45,7 +44,6 @@ void Config::save() const
     s.setValue(QStringLiteral("SearchBar/fontFamily"), searchFontFamily);
     s.setValue(QStringLiteral("SearchBar/fontSize"), searchFontSize);
     s.setValue(QStringLiteral("SearchBar/searchHeightPercent"), searchHeightPct);
-    s.setValue(QStringLiteral("SearchBar/replaceHeightPercent"), replaceHeightPct);
     s.setValue(QStringLiteral("Theme/theme"), theme);
     s.setValue(QStringLiteral("Scroll/rubberbandSpeed"), rubberSpeed);
     s.setValue(QStringLiteral("Scroll/rubberbandMultiplier"), rubberMultiplier);

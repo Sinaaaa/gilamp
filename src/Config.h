@@ -16,7 +16,6 @@ struct Config {
     QString searchFontFamily = QStringLiteral("Monospace");   // bottom search-results bar
     int     searchFontSize   = 10;
     int     searchHeightPct  = 20;   // results bar height after a search, % of window
-    int     replaceHeightPct = 10;   // results bar height after a replace, % of window
     static QString path();
     void load();
     void save() const;
