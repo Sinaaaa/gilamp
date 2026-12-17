@@ -17,7 +17,6 @@ void Config::load()
     fontSize   = qBound(4, s.value(QStringLiteral("Font/size"), fontSize).toInt(), 96);
     gutterFontFamily = s.value(QStringLiteral("Gutter/fontFamily"), gutterFontFamily).toString();
     gutterFontSize   = qBound(4, s.value(QStringLiteral("Gutter/fontSize"), gutterFontSize).toInt(), 96);
-    gutterDefaultWidth = qBound(-1, s.value(QStringLiteral("Gutter/defaultWidth"), gutterDefaultWidth).toInt(), 416);
     menuFontFamily = s.value(QStringLiteral("Menu/fontFamily"), menuFontFamily).toString();
     theme = s.value(QStringLiteral("Theme/theme"), theme).toString();
     rubberSpeed = qBound(1, s.value(QStringLiteral("Scroll/rubberbandSpeed"), rubberSpeed).toInt(), 500);
@@ -39,7 +38,6 @@ void Config::save() const
     s.setValue(QStringLiteral("Font/size"), fontSize);
     s.setValue(QStringLiteral("Gutter/fontFamily"), gutterFontFamily);
     s.setValue(QStringLiteral("Gutter/fontSize"), gutterFontSize);
-    s.setValue(QStringLiteral("Gutter/defaultWidth"), gutterDefaultWidth);
     s.setValue(QStringLiteral("Menu/fontFamily"), menuFontFamily);
     s.setValue(QStringLiteral("Menu/fontSize"), menuFontSize);
     s.setValue(QStringLiteral("Menu/marginH"), menuMarginH);

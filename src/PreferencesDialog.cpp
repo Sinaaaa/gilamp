@@ -19,9 +19,6 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_size = new QSpinBox(this); m_size->setRange(4, 96); m_size->setValue(cfg.fontSize);
     m_gutterFont = new QFontComboBox(this); m_gutterFont->setCurrentFont(QFont(cfg.gutterFontFamily));
     m_gutterSize = new QSpinBox(this); m_gutterSize->setRange(4, 96); m_gutterSize->setValue(cfg.gutterFontSize);
-    m_gutterDefaultWidth = new QSpinBox(this); m_gutterDefaultWidth->setRange(-1, 416);
-    m_gutterDefaultWidth->setSpecialValueText(tr("Automatic")); m_gutterDefaultWidth->setSuffix(tr(" px"));
-    m_gutterDefaultWidth->setValue(cfg.gutterDefaultWidth);
     m_menuFont = new QFontComboBox(this); m_menuFont->setCurrentFont(QFont(cfg.menuFontFamily));
     m_menuSize = new QSpinBox(this); m_menuSize->setRange(4, 96); m_menuSize->setValue(cfg.menuFontSize);
     m_menuMarginH = new QSpinBox(this); m_menuMarginH->setRange(0, 40); m_menuMarginH->setSuffix(tr(" px")); m_menuMarginH->setValue(cfg.menuMarginH);
@@ -44,7 +41,7 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_theme->setCurrentText(cfg.theme);
     auto *textForm = new QFormLayout; textForm->addRow(tr("Font:"), m_font); textForm->addRow(tr("Size:"), m_size);
     auto *gutterForm = new QFormLayout; gutterForm->addRow(tr("Font:"), m_gutterFont);
-    gutterForm->addRow(tr("Size:"), m_gutterSize); gutterForm->addRow(tr("Default width:"), m_gutterDefaultWidth);
+    gutterForm->addRow(tr("Size:"), m_gutterSize);
     auto *menuForm = new QFormLayout; menuForm->addRow(tr("Font:"), m_menuFont); menuForm->addRow(tr("Size:"), m_menuSize);
     menuForm->addRow(tr("Horizontal margin:"), m_menuMarginH); menuForm->addRow(tr("Vertical margin:"), m_menuMarginV);
     auto *searchForm = new QFormLayout; searchForm->addRow(tr("Font:"), m_searchFont); searchForm->addRow(tr("Size:"), m_searchSize);
@@ -98,7 +95,6 @@ void PreferencesDialog::apply(Config &cfg) const
 {
     cfg.fontFamily = m_font->currentFont().family(); cfg.fontSize = m_size->value();
     cfg.gutterFontFamily = m_gutterFont->currentFont().family(); cfg.gutterFontSize = m_gutterSize->value();
-    cfg.gutterDefaultWidth = m_gutterDefaultWidth->value();
     cfg.menuFontFamily = m_menuFont->currentFont().family(); cfg.menuFontSize = m_menuSize->value();
     cfg.menuMarginH = m_menuMarginH->value(); cfg.menuMarginV = m_menuMarginV->value();
     cfg.searchFontFamily = m_searchFont->currentFont().family(); cfg.searchFontSize = m_searchSize->value();

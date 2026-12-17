@@ -10,7 +10,6 @@
 #include <QVector>
 
 class ScintillaEditBase;
-class MarginGrip;
 class QSplitter;
 class QTimer;
 class QLabel;
@@ -51,11 +50,9 @@ private:
     void setLanguageFor(const QString &path, qint64 size = 0);
     void updateLineMargin(bool force = false);
     int  foldWidth() const;
-    void applyGutterDefaultWidth();
     void applyMenuFont();
     void applyTheme();
     void setupMargins();
-    void positionGrip();
     int  numberWidthNeeded() const;
     // Async, non-focus-grabbing prompts: callback runs after the user answers.
     // Never exec(), never raise()/activateWindow()/setFocus() on a dialog.
@@ -118,18 +115,7 @@ private:
     ScintillaEditBase *m_ed = nullptr;
     const Languages::Lang *m_lang = nullptr;
     int     m_lastNeeded = -1;
-    bool    m_gutterHidden = false;
     static constexpr int kFoldWidth = 16;
-    int     m_userMarginPx = 0;
-    int     m_userFoldPx = 16;
-    int     m_preHideFoldPx = 16;
-    int     m_pendingEdgeX = -1;
-    bool    m_hasPendingEdge = false;
-    int     m_lastGutterFontSize = 10;
-    bool    m_userMarginSet = false;
-    bool    m_draggingGrip = false;
-    int     m_preHideMarginPx = 0;
-    MarginGrip *m_grip = nullptr;
     QTimer *m_rbTimer = nullptr;
     QElapsedTimer m_rbClock;
     bool   m_rbDown = false;

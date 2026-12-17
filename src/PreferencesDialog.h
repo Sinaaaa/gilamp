@@ -36,7 +36,7 @@ protected:
     bool eventFilter(QObject *o, QEvent *e) override;   // swallows the mouse wheel on spin/combo boxes
 private:
     QFontComboBox *m_font; QSpinBox *m_size;
-    QFontComboBox *m_gutterFont; QSpinBox *m_gutterSize; QSpinBox *m_gutterDefaultWidth;
+    QFontComboBox *m_gutterFont; QSpinBox *m_gutterSize;
     QFontComboBox *m_menuFont; QSpinBox *m_menuSize; QSpinBox *m_menuMarginH; QSpinBox *m_menuMarginV;
     QFontComboBox *m_searchFont; QSpinBox *m_searchSize;
     QSpinBox *m_searchHeight; QSpinBox *m_replaceHeight;

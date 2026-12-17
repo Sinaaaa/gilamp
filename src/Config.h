@@ -5,7 +5,6 @@ struct Config {
     int     fontSize   = 11;
     QString gutterFontFamily = QStringLiteral("Monospace");
     int     gutterFontSize   = 10;
-    int     gutterDefaultWidth = -1;
     QString menuFontFamily = QStringLiteral("Sans Serif");
     QString theme = QStringLiteral("Tokyo Night Storm");
     int     rubberSpeed = 20;          // rubberband (drag-select) auto-scroll, lines per second

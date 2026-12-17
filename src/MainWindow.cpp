@@ -3,7 +3,6 @@
 #include "Languages.h"
 #include "Theme.h"
 #include <QApplication>
-#include "MarginGrip.h"
 #include "Search.h"
 #include "FilePicker.h"
 #include "FileHistory.h"
@@ -253,18 +252,6 @@ intptr_t MainWindow::sci(unsigned msg, uintptr_t w, intptr_t l) const
 int MainWindow::foldWidth() const
 { return qBound(6, qRound(kFoldWidth * m_cfg.gutterFontSize / 10.0), 96); }
 
-void MainWindow::applyGutterDefaultWidth()
-{
-    m_gutterHidden = false;
-    if (m_cfg.gutterDefaultWidth < 0) { m_userMarginSet = false; m_userMarginPx = 0; m_userFoldPx = foldWidth(); }
-    else {
-        const int total = qBound(0, m_cfg.gutterDefaultWidth, 416);
-        m_userFoldPx = std::min(total, foldWidth());
-        m_userMarginPx = qBound(0, total - m_userFoldPx, 400);
-        m_userMarginSet = true;
-    }
-}
-
 void MainWindow::applyTheme()
 {
     // Whole window from ONE palette: menu bar, dialogs, editor chrome.
@@ -372,58 +359,8 @@ void MainWindow::setupMargins()
     // fold levels for the whole file are known shortly after opening.
     sci(SCI_SETIDLESTYLING, SC_IDLESTYLING_AFTERVISIBLE);
 
-    // Launch state is the DEFAULT width setting; the last drag is never restored.
-    m_lastGutterFontSize = m_cfg.gutterFontSize;
-    applyGutterDefaultWidth();
-    m_grip = new MarginGrip(m_ed);
     m_ed->installEventFilter(this);
     m_ed->viewport()->installEventFilter(this);
-    connect(m_grip, &MarginGrip::dragStarted, this, [this]{ m_draggingGrip = true; m_hasPendingEdge = false; m_pendingEdgeX = -1; });
-    connect(m_grip, &MarginGrip::dragFinished, this, [this]{
-        m_draggingGrip = false;
-        if (m_hasPendingEdge) {
-            const int total = m_pendingEdgeX; m_hasPendingEdge = false;
-            const int curTotal = m_gutterHidden ? 0 : int(sci(SCI_GETMARGINWIDTHN, 0)) + int(sci(SCI_GETMARGINWIDTHN, 2));
-            const bool sameSpot = (m_gutterHidden && total <= 6) || (!m_gutterHidden && std::abs(total - curTotal) <= 1);
-            if (!sameSpot) {
-                const int base = foldWidth();
-                if (m_gutterHidden) {
-                    if (total > base) { m_gutterHidden = false; m_userFoldPx = std::min(total, base); m_userMarginPx = qBound(0, total - m_userFoldPx, 400); m_userMarginSet = true; }
-                } else if (total <= 6) {
-                    m_preHideMarginPx = m_userMarginSet ? m_userMarginPx : numberWidthNeeded();
-                    m_preHideFoldPx = m_userMarginSet ? m_userFoldPx : base; m_gutterHidden = true;
-                } else { m_userFoldPx = std::min(total, base); m_userMarginPx = qBound(0, total - m_userFoldPx, 400); m_userMarginSet = true; }
-                updateLineMargin(true);
-            }
-        }
-        positionGrip();
-    });
-    connect(m_grip, &MarginGrip::doubleClicked, this, [this]{
-        if (m_gutterHidden) { m_gutterHidden = false; m_userMarginPx = m_preHideMarginPx > 0 ? m_preHideMarginPx : numberWidthNeeded(); m_userFoldPx = m_preHideFoldPx > 0 ? m_preHideFoldPx : foldWidth(); m_userMarginSet = true; }
-        else { m_preHideMarginPx = m_userMarginSet ? m_userMarginPx : numberWidthNeeded(); m_preHideFoldPx = m_userMarginSet ? m_userFoldPx : foldWidth(); m_gutterHidden = true; }
-        updateLineMargin(true);
-    });
-    // A plain click on the grip (no drag) puts the caret at the start of the clicked line:
-    // the grip covers the first pixels of the text, which made column 0 hard to hit.
-    connect(m_grip, &MarginGrip::clicked, this, [this](int y) {
-        m_ed->setFocus();
-        int edge = 0;
-        for (int m = 0; m < 3; ++m) edge += int(sci(SCI_GETMARGINWIDTHN, m));
-        const intptr_t end = sci(SCI_GETLENGTH);
-        if (y >= sci(SCI_POINTYFROMPOSITION, 0, end) + sci(SCI_TEXTHEIGHT, sci(SCI_LINEFROMPOSITION, end))) return;   // below the last line
-        const intptr_t hit = sci(SCI_POSITIONFROMPOINT, edge + 2, y);
-        sci(SCI_GOTOPOS, sci(SCI_POSITIONFROMLINE, sci(SCI_LINEFROMPOSITION, hit)));
-    });
-    connect(m_grip, &MarginGrip::dragged, this, [this](int parentX) { m_pendingEdgeX = parentX - m_ed->viewport()->x(); m_hasPendingEdge = true; });
-}
-
-void MainWindow::positionGrip()
-{
-    syncHScrollInset();
-    if (!m_grip || m_draggingGrip) return;
-    int edge = 0;
-    for (int m = 0; m < 3; ++m) edge += int(sci(SCI_GETMARGINWIDTHN, m));
-    m_grip->setEdge(m_ed->viewport()->x() + edge, m_ed->viewport()->y(), m_ed->viewport()->height());
 }
 
 bool MainWindow::eventFilter(QObject *o, QEvent *e)
@@ -441,7 +378,7 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         showEditorMenu(static_cast<QContextMenuEvent *>(e));
         return true;
     }
-    if (m_ed && (o == m_ed || o == m_ed->viewport()) && e->type() == QEvent::Resize) positionGrip();
+    if (m_ed && (o == m_ed || o == m_ed->viewport()) && e->type() == QEvent::Resize) syncHScrollInset();
     if (m_ed && o == m_ed->viewport()) {
         switch (e->type()) {
         case QEvent::MouseButtonPress:
@@ -862,14 +799,6 @@ void MainWindow::applyStyles()
     { const QByteArray gfam = m_cfg.gutterFontFamily.toUtf8();
       sci(SCI_STYLESETFONT, STYLE_LINENUMBER, reinterpret_cast<intptr_t>(gfam.constData()));
       sci(SCI_STYLESETSIZE, STYLE_LINENUMBER, m_cfg.gutterFontSize); }
-    if (m_lastGutterFontSize > 0 && m_lastGutterFontSize != m_cfg.gutterFontSize) {
-        const double f = double(m_cfg.gutterFontSize) / double(m_lastGutterFontSize);
-        m_userMarginPx = qBound(0, qRound(m_userMarginPx * f), 400);
-        m_userFoldPx = qBound(0, qRound(m_userFoldPx * f), 96);
-        m_preHideMarginPx = qBound(0, qRound(m_preHideMarginPx * f), 400);
-        m_preHideFoldPx = qBound(0, qRound(m_preHideFoldPx * f), 96);
-    }
-    m_lastGutterFontSize = m_cfg.gutterFontSize;
     // Line number margin
     sci(SCI_STYLESETFORE, STYLE_LINENUMBER, bgr(m_theme.lineNumber));
     sci(SCI_STYLESETBACK, STYLE_LINENUMBER, bgr(m_theme.lineNumberBackground));
@@ -920,7 +849,6 @@ void MainWindow::applyStyles()
     m_ed->verticalScrollBar()->setStyleSheet(sbCss);
     m_ed->horizontalScrollBar()->setStyleSheet(scrollbarCss(m_theme, m_hInset));
     if (m_results) m_results->setScrollStyle(sbCss);
-    if (m_grip) m_grip->setBadgeColors(m_theme.mid, m_theme.midlight);   // same colours as the scrollbar handles
     installScrollEdgeGrab();
     applyView();
     updateLineMargin(true);   // font metrics changed
@@ -987,11 +915,10 @@ void MainWindow::updateLineMargin(bool force)
     const int needed = numberWidthNeeded();
     if (!force && needed == m_lastNeeded) return;
     m_lastNeeded = needed;
-    const int numW  = m_gutterHidden ? 0 : (m_userMarginSet ? m_userMarginPx : std::max(needed, m_userMarginPx));   // dragged width wins outright: thin widths clip the numbers, as asked
-    const int foldW = (m_lang && !m_gutterHidden) ? (m_userMarginSet ? m_userFoldPx : foldWidth()) : 0;
-    if (int(sci(SCI_GETMARGINWIDTHN, 0)) != numW) sci(SCI_SETMARGINWIDTHN, 0, numW);
+    const int foldW = m_lang ? foldWidth() : 0;
+    if (int(sci(SCI_GETMARGINWIDTHN, 0)) != needed) sci(SCI_SETMARGINWIDTHN, 0, needed);
     if (int(sci(SCI_GETMARGINWIDTHN, 2)) != foldW) sci(SCI_SETMARGINWIDTHN, 2, foldW);
-    positionGrip();
+    syncHScrollInset();
 }
 
 void MainWindow::updateTitle()
@@ -1558,15 +1485,13 @@ void MainWindow::preferences()
     dlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.window));   // track = dialog background
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowModality(Qt::NonModal);
-    const int oldDefault = m_cfg.gutterDefaultWidth;
-    connect(dlg, &QDialog::accepted, this, [this, dlg, oldDefault]{
+    connect(dlg, &QDialog::accepted, this, [this, dlg]{
         dlg->apply(m_cfg);
         m_cfg.save();
         applyTheme();
         applyStyles();
         applyMenuFont();
         applySearchFont();
-        if (m_cfg.gutterDefaultWidth != oldDefault) { applyGutterDefaultWidth(); updateLineMargin(true); }
     });
     dlg->show();   // NOT open(): QDialog::open() is modal by definition and overrides NonModal
 }
