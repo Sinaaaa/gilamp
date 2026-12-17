@@ -17,7 +17,7 @@ Arch Linux:
     sudo pacman -S --needed base-devel cmake ninja git qt6-base qt6-5compat
 
 ## Install 
-    (delete the build folder for a clean make) 
+    (can delete the build folder for a clean make if needed) 
     git clone https://github.com/Sinaaaa/gilamp
     cd gilamp
     git clone --depth 1 https://github.com/mirror/scintilla.git third_party/scintilla
