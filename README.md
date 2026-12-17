@@ -1,29 +1,77 @@
 # GiLamp
 
-Minimal Scintilla + Qt6 text editor skeleton.
+Missing basic description to be added later.
 
 ## Dependencies
-    sudo apt install build-essential cmake qt6-base-dev qt6-5compat-dev
+Debian / Ubuntu:
 
-## Get Scintilla + Lexilla (source, built directly into the binary)
-    mkdir -p third_party && cd third_party
-    git clone --depth 1 https://github.com/mirror/scintilla scintilla
-    git clone --depth 1 https://github.com/ScintillaOrg/lexilla lexilla
-    # layout: third_party/scintilla/{include,src,qt/ScintillaEditBase}
-    #         third_party/lexilla/{include,lexlib,lexers,src}
-    # (tested with Scintilla 5.5.2 + Lexilla 5.6.0)
+    sudo apt install build-essential cmake ninja-build git qt6-base-dev qt6-5compat-dev
 
-## Build & run
-    cmake -S . -B build && cmake --build build -j
-    ./build/gilamp            # empty window
-    ./build/gilamp some.cpp   # open (or create) a file
+Arch Linux:
+
+    sudo pacman -S --needed base-devel cmake ninja git qt6-base qt6-5compat
+
+## Install 
+    (delete the build folder for a clean make) 
+    git clone https://github.com/Sinaaaa/gilamp
+    cd gilamp
+    git clone --depth 1 https://github.com/mirror/scintilla.git third_party/scintilla
+    git clone --depth 1 https://github.com/ScintillaOrg/lexilla third_party/lexilla
+    cmake -S . -B build -G Ninja
+    cmake --build build
+    sudo cmake --install build
 
 ## Config
 `~/.config/Gilamp/gilamp.conf` (INI), created on first launch:
+~/.config/Gilamp/themes/, created on the first time clicking the theme selector in preferences. (generates the ini files for the default themes & obviously if you can change the files or add more)
 
-    [Font]
-    family=Monospace
-    size=11
+## Features
+
+**Files**
+- Opens a file given on the command line; New / Open / Save / Save As with an unsaved-changes prompt.
+- Big files load on a background thread: the window stays responsive, the current document stays on screen
+  (read-only) until the new one is ready, and a failed open leaves it untouched. Opening something else, or
+  File > New, while a load is running simply supersedes it.
+- Own lightweight file picker for Open and Save As: no icons or MIME lookups (fast cold start), hidden files always
+  shown, places are only Home and mounted drives, Backspace / Alt+Up goes to the parent folder, you can type or paste
+  a path, overwriting asks for a second press on "Overwrite". It uses the theme colours and never blocks the window.
+- If the file changes on disk behind your back, a "Read Only Mode!" banner appears and Save is hidden, so you can't
+  overwrite the newer version by accident.
+- Prompts and dialogs are non-modal and never grab focus or raise themselves: the window manager decides.
+- Brief on-screen toasts for "File Saved" and replace counts.
+
+**History** (the History menu)
+- File History: the last 15 opened or saved files.
+- Search History: the last 15 searches per file, with their results restored exactly as they were shown.
+- Both are shared between all running GiLamp windows, kept in RAM (`/dev/shm`), survive closing GiLamp and are gone
+  after a reboot.
+
+**Editing**
+- Undo / Redo / Cut / Copy / Paste / Select All, plus Delete Word Before Cursor (Ctrl+K).
+- Toggle Line Commentation (Ctrl+E) and Comment / Uncomment in the right-click menu. It knows each language's comment
+  syntax (line comments or block comments) and tells you when commenting isn't possible.
+- Per-language indentation: tab width, spaces or real tabs (real tabs for Makefile and Go), indentation guides.
+- Word wrap toggle in the View menu (on by default only for plain `.txt` files), indentation guides toggle.
+
+**Search** (Find Ctrl+F, Replace Ctrl+H)
+- Find with Next / Previous, regular expressions, escape sequences, case sensitive, whole word, match from start of word.
+- In Selection and In Document searches: In Document lists every matching line in a bottom results bar; click a line
+  to jump to the match. The bar can be closed or dragged to any height.
+- Replace one, in selection or in the whole document, with regular expressions.
+
+**Display**
+- Syntax highlighting through Lexilla for about 40 languages, folding where the lexer supports it (see Highlighting).
+- Gutter with line numbers and a fold strip, resizable and hideable by dragging its edge (see Margins).
+- Themes: Tokyo Night (Storm, Night, Light) and Catppuccin (4 flavours) built in; a theme file colours the whole window,
+  not just the code. Editable `.ini` theme files, slim theme-coloured scrollbars.
+- "Hot swap" option: recolours any theme's green to orange and purple to a faded pink.
+- Rubberband auto-scroll when drag-selecting past the edge of the view, with configurable speed and a speed-up after
+  3 seconds.
+
+**Preferences**
+- Fonts and sizes for the text, the gutter, the menus and the search results bar; menu text margins; default gutter
+  width; results bar height after a search and after a replace; rubberband speed and multiplier; theme and hot swap.
+- The mouse wheel never changes a value by accident: it scrolls the dialog.
 
 ## Highlighting
 Languages are defined in `src/Languages.cpp` (extension -> Lexilla lexer, keyword sets,
@@ -42,6 +90,11 @@ Highlighting is skipped for files over 8 MB. To add a language, add a style map 
   Folding comes from the Lexilla lexer (braces, indentation, tags), so it appears for known file types.
 
 ## Startup design
-`main()` shows the window with menus only; the Scintilla widget, config load,
-font and optional file open happen in a 0ms timer right after the first show.
-The lexer is only created once a file with a known extension is opened.
+`main()` only creates the window; everything heavy is deferred so the window appears as fast as possible:
+- The config, theme and menus are set up before the first show, so the very first frame is already in its final colours.
+- The Scintilla widget, fonts and the optional file open are built only after the window has really been exposed
+  and its first frame handed to the display server.
+- The startup file is read and turned into a Scintilla document on a worker thread, then swapped in, so even a very
+  large file doesn't delay the window.
+- The icon-theme lookup, the file watcher, the file-history bookkeeping and the lexer all happen lazily (the lexer is
+  only created once a file with a known extension is opened).
