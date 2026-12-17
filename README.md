@@ -1,6 +1,10 @@
 # GiLamp
 
-Missing basic description to be added later.
+This app is a Geany clone, based on Scintilla just the same. 
+GiLamp = Geany in Lamp
+The Things I like in Geany are there, the things I don't are not + opinionated changes + much better performance in some respects. Such as in my vibecoded app rubber band selection scrolling the view just doesn't lag, Geany on the other hand gets very laggy if you try this in a larger file, like 10k lines. (I've done most of my stress testing with the 100k line pacman.conf)
+
+
 
 ## Dependencies
 Debian / Ubuntu:
@@ -23,7 +27,7 @@ Arch Linux:
 
 ## Config
 `~/.config/Gilamp/gilamp.conf` (INI), created on first launch:
-~/.config/Gilamp/themes/, created on the first time clicking the theme selector in preferences. (generates the ini files for the default themes & obviously if you can change the files or add more)
+`~/.config/Gilamp/themes/`, created on the first time clicking the theme selector in preferences. (generates the ini files for the default themes & obviously you can change the files or add more)
 
 ## Features
 
@@ -50,6 +54,7 @@ Arch Linux:
 - Undo / Redo / Cut / Copy / Paste / Select All, plus Delete Word Before Cursor (Ctrl+K).
 - Toggle Line Commentation (Ctrl+E) and Comment / Uncomment in the right-click menu. It knows each language's comment
   syntax (line comments or block comments) and tells you when commenting isn't possible.
+  (this works differently than in Geany & it's much more usable as a result, like I imagine this is what you would ever need :P)
 - Per-language indentation: tab width, spaces or real tabs (real tabs for Makefile and Go), indentation guides.
 - Word wrap toggle in the View menu (on by default only for plain `.txt` files), indentation guides toggle.
 
