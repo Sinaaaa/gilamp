@@ -17,6 +17,7 @@ class QFileSystemWatcher;
 class QAction;
 class QMenu;
 class QContextMenuEvent;
+class QShowEvent;
 class SearchDialog;
 class ReplaceDialog;
 struct SearchOptions;
@@ -31,12 +32,14 @@ public:
 protected:
     void closeEvent(QCloseEvent *e) override;
     bool eventFilter(QObject *o, QEvent *e) override;
+    void showEvent(QShowEvent *e) override;       // arms the "build the editor once the window is really on screen" step
     void resizeEvent(QResizeEvent *e) override;   // NEW: keep the floating toast positioned on resize
 
 private:
     intptr_t sci(unsigned msg, uintptr_t w = 0, intptr_t l = 0) const;
 
     void initEditor();
+    void startEditorInit();   // runs once: forces the first paint, then builds the editor
     void applyStyles();
     void applyLexer();
     void setLanguageFor(const QString &path, qint64 size = 0);
@@ -149,5 +152,6 @@ private:
     bool    m_guides = true;       // not saved: on again on every start
     QMenu *m_fileHistMenu = nullptr, *m_searchHistMenu = nullptr;
     bool    m_externallyModified = false;
+    bool    m_initArmed = false, m_initStarted = false;
     bool    m_ignoreNextChange = false;
 };

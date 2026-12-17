@@ -23,6 +23,8 @@
 #include <QPointer>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QIcon>
+#include <QWindow>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -58,6 +60,12 @@ MainWindow::MainWindow(const QString &initialFile)
     : m_initialFile(initialFile)
 {
     resize(900, 650);
+
+    // Config + theme + palette BEFORE any widget exists and before the first show: the very first frame
+    // is already in its final colours, and Qt never has to re-polish live widgets for a palette change
+    // that used to happen right after the window appeared. (Both are tiny INI reads.)
+    m_cfg.load();                                   // creates gilamp.conf if missing
+    applyTheme();
 
     // --- Menus (cheap; built before first show). Actions no-op until editor exists. ---
     QMenu *file = menuBar()->addMenu(tr("File"));
@@ -134,20 +142,45 @@ MainWindow::MainWindow(const QString &initialFile)
 
     setCentralWidget(central);
 
-    m_watcher = new QFileSystemWatcher(this);
-    connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &MainWindow::onFileChanged);
+    // m_watcher is created lazily in watchCurrentPath(): no inotify instance until a file is actually open.
 
+    applyMenuFont();    // menu stylesheet + font: needs the menus above, part of the first frame's look
     updateTitle();
 
-    // Runs on the first event-loop iteration, i.e. after the window is mapped/painted.
-    QTimer::singleShot(0, this, &MainWindow::initEditor);
+    // The editor is NOT built from here: a timer is ready on the very first loop iteration, long before the
+    // window system has exposed the window, so initEditor() (and the file load) ran while nothing was visible.
+    // showEvent() arms a wait for the real Expose event instead (see startEditorInit()).
+}
+
+void MainWindow::showEvent(QShowEvent *e)
+{
+    QMainWindow::showEvent(e);
+    if (m_initArmed) return;
+    m_initArmed = true;
+    if (QWindow *w = windowHandle()) w->installEventFilter(this);   // eventFilter(): first Expose -> startEditorInit()
+    // Safety net if no Expose ever arrives (started minimized, odd platform): still build the editor, just later.
+    QTimer::singleShot(1000, this, &MainWindow::startEditorInit);
+}
+
+void MainWindow::startEditorInit()
+{
+    if (m_initStarted) return;
+    m_initStarted = true;
+    if (QWindow *w = windowHandle()) w->removeEventFilter(this);
+    repaint();                                              // the window is exposed now: paint + commit the first frame synchronously
+    QTimer::singleShot(0, this, &MainWindow::initEditor);   // one more loop turn so that frame is really handed to the display
 }
 
 void MainWindow::initEditor()
 {
-    m_cfg.load();                                   // creates gilamp.conf if missing
-    applyTheme();
-    applyMenuFont();
+    // (config, theme and menu styling were already applied in the constructor, before the first show)
+    // The icon-theme lookup (index.theme parsing, directory scans) used to run in main() before the window
+    // existed; it is only needed once the window is up.
+    {
+        const QIcon ic = QIcon::fromTheme(QStringLiteral("gilamp"));   // installed to the hicolor icon theme
+        QApplication::setWindowIcon(ic);
+        setWindowIcon(ic);
+    }
 
     m_ed = new ScintillaEditBase(this);
     m_split->addWidget(m_ed);
@@ -367,6 +400,10 @@ void MainWindow::positionGrip()
 
 bool MainWindow::eventFilter(QObject *o, QEvent *e)
 {
+    if (!m_initStarted && e->type() == QEvent::Expose && o == windowHandle() && windowHandle()->isExposed()) {
+        QTimer::singleShot(0, this, &MainWindow::startEditorInit);   // after this Expose has been handled (= window painted)
+        return false;
+    }
     // Ctrl+V / Shift+Insert straight to Scintilla (not through the Edit menu): same empty-clipboard rule
     if (m_ed && o == m_ed && e->type() == QEvent::KeyPress
             && static_cast<QKeyEvent *>(e)->matches(QKeySequence::Paste) && !clipboardHasText())
@@ -659,7 +696,11 @@ void MainWindow::setExternallyModified(bool on)
 
 void MainWindow::watchCurrentPath()
 {
-    if (!m_watcher) return;
+    if (!m_watcher) {
+        if (m_path.isEmpty() || !QFileInfo::exists(m_path)) return;   // nothing to watch: don't create the watcher yet
+        m_watcher = new QFileSystemWatcher(this);
+        connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &MainWindow::onFileChanged);
+    }
     const QStringList watched = m_watcher->files();
     if (!watched.isEmpty())
         m_watcher->removePaths(watched);
@@ -909,6 +950,14 @@ bool MainWindow::openPath(const QString &path)
         return false;
     }
     const QByteArray data = f.readAll();
+    // Language, lexer, styles and wrap mode are set BEFORE the text goes in: on a big document every one of
+    // these (CLEARDOCUMENTSTYLE, restyle, re-wrap) is O(size) work, on the still-empty document it is free.
+    // Final state is identical; the document is simply lexed lazily from position 0 as it is painted.
+    m_path = path;
+    hideResults();
+    applyWrapDefault(path);
+    setLanguageFor(path, data.size());
+    applyView();                       // wrap state (setLanguageFor only re-applies it when the language changed)
     sci(SCI_SETUNDOCOLLECTION, 0);
     sci(SCI_CLEARALL);
     sci(SCI_ADDTEXT, data.size(), reinterpret_cast<intptr_t>(data.constData()));
@@ -916,16 +965,13 @@ bool MainWindow::openPath(const QString &path)
     sci(SCI_EMPTYUNDOBUFFER);
     sci(SCI_SETSAVEPOINT);
     sci(SCI_GOTOPOS, 0);
-    m_path = path;
-    hideResults();
-    applyWrapDefault(path);
-    setLanguageFor(path, data.size());
-    applyView();                       // wrap state (setLanguageFor only re-applies it when the language changed)
     updateLineMargin();
     setExternallyModified(false);
     watchCurrentPath();
     updateTitle();
-    FileHistory::add(path);
+    // History bookkeeping takes a cross-process lock file (up to 2 s if a stale one is lying around):
+    // never on the path to showing the text.
+    QTimer::singleShot(0, [path]{ FileHistory::add(path); });
     return true;
 }
 
