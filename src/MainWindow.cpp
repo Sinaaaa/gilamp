@@ -444,12 +444,15 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         auto clearEdgeHover = [this, sb, &setEdgeHover] {
             setEdgeHover(sb, false);
             setEdgeHover(m_ed->horizontalScrollBar(), false);
+            setScrollCursorOverride(false);
         };
         // App-wide filter also sees dialogs/menus/other windows: only act on
         // events for this window (a widget in it, or the QWindow itself).
         QWidget *rw = qobject_cast<QWidget *>(o);
         if (o != windowHandle() && !(rw && rw->window() == this)) {
             if (e->type() == QEvent::MouseMove || e->type() == QEvent::MouseButtonPress
+                    || e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::Enter
+                    || e->type() == QEvent::HoverEnter
                     || e->type() == QEvent::ApplicationDeactivate)
                 clearEdgeHover();
             return QMainWindow::eventFilter(o, e);
@@ -459,6 +462,10 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             clearEdgeHover();
             return QMainWindow::eventFilter(o, e);
         }
+        if (e->type() == QEvent::WindowActivate
+                || (e->type() == QEvent::Resize && (o == this || o == m_ed || o == m_ed->viewport()
+                        || o == sb || o == m_ed->horizontalScrollBar())))
+            QTimer::singleShot(0, this, &MainWindow::refreshScrollCursor);
         auto handleRect = [](QScrollBar *bar, Qt::Orientation orient) {
             QStyleOptionSlider opt;
             opt.initFrom(bar);
@@ -473,14 +480,17 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             return bar->style()->subControlRect(QStyle::CC_ScrollBar, &opt,
                                                 QStyle::SC_ScrollBarSlider, bar);
         };
-        auto updateEdgeHover = [this, sb, &setEdgeHover, &handleRect](const QPointF &gp) {
+        auto updateEdgeHover = [this, sb, &setEdgeHover, &handleRect](const QPointF &gp,
+                Qt::MouseButtons buttons, bool press = false) {
             QScrollBar *hsb = m_ed->horizontalScrollBar();
+            bool overV = false, overH = false;   // whole bar, for the cursor; hover below is handle-only
             bool vHover = m_vScrollDragging;
             if (!vHover && sb && sb->isVisible()) {
                 const int xInBar = int(gp.x() - sb->mapToGlobal(QPoint(0, 0)).x());
                 const int yInBar = int(gp.y() - sb->mapToGlobal(QPoint(0, 0)).y());
                 if (xInBar >= 0 && xInBar < sb->width() + 2
                         && yInBar >= 0 && yInBar < sb->height()) {
+                    overV = true;
                     const QRect handle = handleRect(sb, Qt::Vertical);
                     vHover = yInBar >= handle.top()
                           && yInBar < handle.top() + handle.height();
@@ -491,17 +501,35 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
                 const int xInBar = int(gp.x() - hsb->mapToGlobal(QPoint(0, 0)).x());
                 const int yInBar = int(gp.y() - hsb->mapToGlobal(QPoint(0, 0)).y());
                 if (yInBar >= 0 && yInBar < hsb->height() + 2
-                        && xInBar >= m_hInset && xInBar < hsb->width()) {
-                    const QRect handle = handleRect(hsb, Qt::Horizontal);
-                    hHover = xInBar >= handle.left()
-                          && xInBar < handle.left() + handle.width();
+                        && xInBar >= 0 && xInBar < hsb->width()) {
+                    overH = true;
+                    if (xInBar >= m_hInset) {
+                        const QRect handle = handleRect(hsb, Qt::Horizontal);
+                        hHover = xInBar >= handle.left()
+                              && xInBar < handle.left() + handle.width();
+                    }
                 }
             }
             setEdgeHover(sb, vHover);
             setEdgeHover(hsb, hHover);
+            // Arrow over the bars from geometry, not Qt's widget-under-mouse
+            // cursor state, which goes stale at the edge columns after a
+            // retile and leaves the viewport's I-beam showing over the bar.
+            // A text-selection drag over a bar keeps its I-beam: only engage
+            // with no buttons held, on the press, or during our edge drag.
+            const bool edgeDrag = (m_vScrollDragging || m_hScrollDragging)
+                               && (buttons & Qt::LeftButton);
+            setScrollCursorOverride(edgeDrag
+                    || ((overV || overH) && (buttons == Qt::NoButton || press)));
         };
-        if (e->type() == QEvent::MouseMove || e->type() == QEvent::MouseButtonPress)
-            updateEdgeHover(static_cast<QMouseEvent *>(e)->globalPosition());
+        if (e->type() == QEvent::MouseMove || e->type() == QEvent::MouseButtonPress
+                || e->type() == QEvent::MouseButtonRelease) {
+            const auto *me = static_cast<QMouseEvent *>(e);
+            updateEdgeHover(me->globalPosition(), me->buttons(),
+                            e->type() == QEvent::MouseButtonPress);
+        } else if (e->type() == QEvent::Enter || e->type() == QEvent::HoverEnter) {
+            updateEdgeHover(static_cast<QSinglePointEvent *>(e)->globalPosition(), Qt::NoButton);
+        }
 
         auto startEdgeDrag = [this, sb, &setEdgeHover](int yInBar) -> bool {
             if (!sb || !sb->isVisible()) return false;
@@ -595,7 +623,8 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             return true;
         } else if (e->type() == QEvent::MouseButtonRelease && m_vScrollDragging) {
             m_vScrollDragging = false;
-            updateEdgeHover(static_cast<QMouseEvent *>(e)->globalPosition());
+            updateEdgeHover(static_cast<QMouseEvent *>(e)->globalPosition(),
+                            static_cast<QMouseEvent *>(e)->buttons());
             if (sb) {
                 sb->setSliderDown(false);
                 sb->releaseMouse();
@@ -697,7 +726,8 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             return true;
         } else if (e->type() == QEvent::MouseButtonRelease && m_hScrollDragging) {
             m_hScrollDragging = false;
-            updateEdgeHover(static_cast<QMouseEvent *>(e)->globalPosition());
+            updateEdgeHover(static_cast<QMouseEvent *>(e)->globalPosition(),
+                            static_cast<QMouseEvent *>(e)->buttons());
             if (hsb) {
                 hsb->setSliderDown(false);
                 hsb->releaseMouse();
@@ -1033,16 +1063,58 @@ void MainWindow::resizeEvent(QResizeEvent *e)
 // and the press falls through as a track click (or nothing). We intercept presses on
 // the vertical bar, expand the handle hit rect to the full bar width, and drive the
 // slider ourselves when the expanded rect is hit.
+// The override arrow held while the pointer is geometrically over a
+// scrollbar (see updateEdgeHover). Guarded so set/restore pair up
+// exactly; the WaitCursor in search/replace stacks on top and
+// restores back to this, which is what we want.
+void MainWindow::setScrollCursorOverride(bool on)
+{
+    if (on == m_scrollCursorOverride) return;
+    m_scrollCursorOverride = on;
+    if (on) QApplication::setOverrideCursor(Qt::ArrowCursor);
+    else    QApplication::restoreOverrideCursor();
+}
+
+// Deferred re-check after a resize/activation: a retile under a
+// stationary pointer may deliver no move/enter, leaving Qt's cursor
+// state describing wherever the bar used to be.
+void MainWindow::refreshScrollCursor()
+{
+    if (!m_ed) { setScrollCursorOverride(false); return; }
+    const QPoint gp = QCursor::pos();
+    bool over = false;
+    if (QScrollBar *vsb = m_ed->verticalScrollBar(); vsb && vsb->isVisible()) {
+        const QPoint p = vsb->mapFromGlobal(gp);
+        over = p.x() >= 0 && p.x() < vsb->width() + 2 && p.y() >= 0 && p.y() < vsb->height();
+    }
+    if (!over) {
+        if (QScrollBar *hsb = m_ed->horizontalScrollBar(); hsb && hsb->isVisible()) {
+            const QPoint p = hsb->mapFromGlobal(gp);
+            over = p.y() >= 0 && p.y() < hsb->height() + 2 && p.x() >= 0 && p.x() < hsb->width();
+        }
+    }
+    const Qt::MouseButtons buttons = QGuiApplication::mouseButtons();
+    const bool edgeDrag = (m_vScrollDragging || m_hScrollDragging) && (buttons & Qt::LeftButton);
+    setScrollCursorOverride(edgeDrag || (over && buttons == Qt::NoButton));
+}
+
 void MainWindow::installScrollEdgeGrab()
 {
     if (!m_ed) return;
     QScrollBar *vsb = m_ed->verticalScrollBar();
     if (!vsb) return;
+    // Explicit arrow on the scroll area and both bars, so they never
+    // inherit a stray I-beam; the viewport keeps Scintilla's own
+    // dynamic text/margin cursors.
+    m_ed->setCursor(Qt::ArrowCursor);
+    vsb->setCursor(Qt::ArrowCursor);
     vsb->removeEventFilter(this);   // idempotent: applyStyles can run again on theme change
     vsb->installEventFilter(this);
     vsb->setMouseTracking(true);
-    if (QScrollBar *hsb = m_ed->horizontalScrollBar())
+    if (QScrollBar *hsb = m_ed->horizontalScrollBar()) {
+        hsb->setCursor(Qt::ArrowCursor);
         hsb->setMouseTracking(true);
+    }
 }
 
 // Focus policy for ALL popups in this file:

@@ -105,6 +105,8 @@ private:
     void toggleSearchPanel();   // View menu / Ctrl+B: show or hide the search results panel
     void syncHScrollInset();
     void installScrollEdgeGrab(); // expand handle hit-test to full bar width (stylesheet leaves a dead outer column)
+    void setScrollCursorOverride(bool on); // arrow override while pointer is geometrically over a scrollbar
+    void refreshScrollCursor();            // deferred geometry re-check after resize/activation
     void rubberStop();
     void rubberTick();
     void setExternallyModified(bool on);
@@ -127,6 +129,7 @@ private:
     int    m_vScrollDragOffset = 0;    // mouse y minus handle top at press
     bool   m_hScrollDragging = false;  // same, horizontal bar / bottom edge
     int    m_hScrollDragOffset = 0;    // mouse x minus handle left at press
+    bool   m_scrollCursorOverride = false; // true while our arrow override cursor is on the stack
     QSplitter *m_split = nullptr;
     SearchDialog *m_findDlg = nullptr;
     ReplaceDialog *m_replDlg = nullptr;
