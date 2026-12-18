@@ -859,6 +859,8 @@ void MainWindow::updateTitle()
     setWindowTitle(name + QStringLiteral("[*] - GiLamp"));
 }
 
+static void positionResultsClose(QSplitter *split, SearchResultsPanel *results);   // defined below
+
 void MainWindow::setExternallyModified(bool on)
 {
     m_externallyModified = on;
@@ -883,6 +885,8 @@ void MainWindow::setExternallyModified(bool on)
             m_staleBanner->setPalette(pal);
         }
     }
+    // The banner shifts the splitter; keep the close overlay glued to its strip.
+    QTimer::singleShot(0, this, [this]{ positionResultsClose(m_split, m_results); });
 }
 
 void MainWindow::watchCurrentPath()
@@ -949,11 +953,38 @@ void MainWindow::showToast(const QString &text)
     if (m_toastTimer) m_toastTimer->start(500);
 }
 
+// The results close cross overlays the splitter strip, right edge, button top on the strip
+// top, so the cross top lines up with the pill top (strip top + 2) and the pill stays
+// centred. Button width matches the painted vertical handle thickness below it. The
+// overlay's parent is the splitter's parent (central), never the splitter itself: a
+// QSplitter adopts child widgets as panes. Called on resize, drag, show, hide, banner.
+static void positionResultsClose(QSplitter *split, SearchResultsPanel *results)
+{
+    if (!split || !results) return;
+    QWidget *host = split->parentWidget();
+    if (!host) return;
+    PanelCloseButton *close = nullptr;   // no Q_OBJECT in PanelCloseButton: dynamic_cast, not findChild<T>()
+    for (QObject *child : host->children())
+        if ((close = dynamic_cast<PanelCloseButton *>(child))) break;
+    if (!close) return;   // not detached yet
+    QSplitterHandle *handle = split->handle(1);
+    if (!handle) return;
+    close->setVisible(!results->isHidden());
+    if (results->isHidden()) return;
+    QScrollBar *bar = results->verticalScrollBar();
+    if (bar && bar->isVisible() && bar->width() > 4 && bar->width() < 80)
+        close->setFixedSize(qMax(2, bar->width() - 2), 16);   // painted handle = track - 2 px gap
+    close->move(split->x() + split->width() - close->width(), split->y() + handle->y());
+    close->raise();
+}
+
 void MainWindow::resizeEvent(QResizeEvent *e)
 {
     QMainWindow::resizeEvent(e);
     if (m_toast && m_toast->isVisible())
         positionToast();
+    positionResultsClose(m_split, m_results);
+    QTimer::singleShot(0, this, [this]{ positionResultsClose(m_split, m_results); });   // after layout settles
 }
 
 // Edge scrollbar grab, support code (the grab itself is in eventFilter(), on the raw window events):
@@ -1662,6 +1693,7 @@ void MainWindow::hideResults()
 {
     m_searchPanel = false;
     if (m_results) m_results->hide();
+    positionResultsClose(m_split, m_results);
     applyView();   // keep the View menu diamond truthful
 }
 
@@ -1672,6 +1704,9 @@ void MainWindow::ensureResults()
     m_results->hide();
     m_split->addWidget(m_results);
     m_split->setStretchFactor(1, 0);
+    m_results->detachCloseButton(m_split->parentWidget());   // overlay on central, cross top level with pill top
+    connect(m_split, &QSplitter::splitterMoved, this,
+            [this]{ positionResultsClose(m_split, m_results); });
     connect(m_results, &SearchResultsPanel::closeRequested, this, [this]{ hideResults(); if (m_ed) m_ed->setFocus(); });
     connect(m_results, &SearchResultsPanel::resultChosen, this, [this](int line, int col, int n){
         if (!m_ed || line >= sci(SCI_GETLINECOUNT)) return;   // that line no longer exists: do nothing
@@ -1698,6 +1733,8 @@ void MainWindow::showResultsBar(int percent, bool onlyIfHidden)
     m_results->show();
     const int h = m_split->height(), bar = h * percent / 100;
     m_split->setSizes({ h - bar, bar });
+    positionResultsClose(m_split, m_results);
+    QTimer::singleShot(0, this, [this]{ positionResultsClose(m_split, m_results); });   // handle geometry settles
 }
 
 // Replace

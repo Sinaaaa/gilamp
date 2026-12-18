@@ -107,8 +107,10 @@ private:
 // Close cross for the results bar, drawn as two strokes, not a font glyph: the multiplication
 // sign's ink is about half its point size (barely visible at search font 9), hinting rounds it
 // off centre at small sizes, and it clips unevenly once it outgrows the button. Strokes are
-// centred geometrically. Fixed size, no scaling: 11 px diameter, the size the old
-// search-font-minus-one formula produced at 15, which looked right.
+// centred geometrically. The button overlays the splitter strip (see detachCloseButton),
+// top on the strip top, width matching the painted thickness of the results vertical
+// scroll handle so its hover column lines up over that handle, height 16. The cross
+// scales to the width, cap top landing on the pill top, strip top + 2.
 // Hover/press background is the menu-title highlight, colours from setChromeStyle().
 class PanelCloseButton : public QAbstractButton {
 public:
@@ -125,10 +127,12 @@ protected:
         QPainter p(this);
         const bool hot = underMouse() || isDown();
         if (hot) p.fillRect(rect(), m_highlight);
-        const qreal r = 5.5;   // 11 px diameter, always
+        const qreal extent = qMax(3.0, width() - 2.0);   // cap to cap, 1 px side margins
+        const qreal stroke = qMax(1.1, extent * 0.145);
+        const qreal r = (extent - stroke) / 2.0;
         p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(QPen(hot ? m_highlightedText : m_fg, 1.87, Qt::SolidLine, Qt::RoundCap));
-        const QPointF c(width() / 2.0, height() / 2.0);
+        p.setPen(QPen(hot ? m_highlightedText : m_fg, stroke, Qt::SolidLine, Qt::RoundCap));
+        const QPointF c(width() / 2.0, 2.0 + extent / 2.0);   // cap top = button top + 2 = pill top
         p.drawLine(c + QPointF(-r, -r), c + QPointF(r, r));
         p.drawLine(c + QPointF(-r, r), c + QPointF(r, -r));
     }
@@ -157,13 +161,13 @@ public:
         m_list->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         m_list->setTextElideMode(Qt::ElideNone);
 
-        auto *head = new QHBoxLayout;
-        head->setContentsMargins(6, 1, 0, 1); head->setSpacing(4);   // close cross hugs the right edge
-        head->addWidget(m_title, 1); head->addWidget(m_close, 0, Qt::AlignTop);
+        m_head = new QHBoxLayout;
+        m_head->setContentsMargins(6, 1, 0, 1); m_head->setSpacing(4);
+        m_head->addWidget(m_title, 1); m_head->addWidget(m_close, 0, Qt::AlignTop);
         auto *lay = new QVBoxLayout(this);
         lay->setContentsMargins(0, 0, 0, 0); lay->setSpacing(0);
         lay->setSizeConstraint(QLayout::SetNoConstraint);     // layout must not impose a minimum height
-        lay->addLayout(head); lay->addWidget(m_list, 1);
+        lay->addLayout(m_head); lay->addWidget(m_list, 1);
 
         connect(m_close, &QAbstractButton::clicked, this, &SearchResultsPanel::closeRequested);
         const auto fire = [this](QListWidgetItem *it){
@@ -184,12 +188,31 @@ public:
         m_list->horizontalScrollBar()->setStyleSheet(css);
         applyVerticalScrollStyle(this, m_list->verticalScrollBar(), track, handle, hot,
                                  vThicknessDivisor, vMinLengthDivisor);
+        // Close button width = painted vertical handle thickness, same formula as the style,
+        // so its hover column lines up over the handle below. Height stays 16.
+        const QScreen *s = screen() ? screen() : QGuiApplication::primaryScreen();
+        const int thick = s ? qMax(2, qRound(qreal(s->geometry().width())
+                                             / qBound(60, vThicknessDivisor, 1080))) : 8;
+        m_close->setFixedSize(thick, 16);
+        if (QWidget *par = m_close->parentWidget(); par && m_close->isVisible())
+            m_close->move(par->width() - thick, m_close->y());
     }
     // Close cross hover, same effect as the menu titles: highlight background, highlighted
     // text, square corners. Transparent and window-text coloured normally.
     void setChromeStyle(const QColor &fg, const QColor &highlight, const QColor &highlightedText)
     {
         m_close->setColors(fg, highlight, highlightedText);
+    }
+    // Take the close button out of the header and reparent it as an overlay (the splitter's
+    // parent, never the splitter itself: a QSplitter adopts child widgets as panes),
+    // so its top can sit on the splitter strip top, cross top level with the pill top.
+    // MainWindow positions and shows/hides it from there.
+    QWidget *detachCloseButton(QWidget *parent)
+    {
+        m_head->removeWidget(m_close);
+        m_close->setParent(parent);
+        m_close->hide();
+        return m_close;
     }
     void setResultFont(const QFont &f) { m_title->setFont(f); m_list->setFont(f); }
     void setResults(const QString &query, const QVector<SearchHit> &hits, bool truncated, bool badRegex,
@@ -220,7 +243,7 @@ signals:
     void resultChosen(int line, int col, int len);
     void closeRequested();
 private:
-    QLabel *m_title; PanelCloseButton *m_close; QListWidget *m_list;
+    QLabel *m_title; PanelCloseButton *m_close; QListWidget *m_list; QHBoxLayout *m_head;
 };
 
 // Compact find & replace dialog (Ctrl+H).
