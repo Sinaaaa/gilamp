@@ -1,4 +1,5 @@
 #pragma once
+#include <QAbstractButton>
 #include <QCheckBox>
 #include <QColor>
 #include <QDialog>
@@ -8,9 +9,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollBar>
-#include <QToolButton>
 #include <QVBoxLayout>
 #include <QVector>
 #include "ScrollStyle.h"
@@ -103,6 +104,41 @@ private:
     QCheckBox *m_regex, *m_escapes, *m_start, *m_case, *m_whole;
 };
 
+// Close cross for the results bar, drawn as two strokes, not a font glyph: the multiplication
+// sign's ink is about half its point size (barely visible at search font 9), hinting rounds it
+// off centre at small sizes, and it clips unevenly once it outgrows the button. Strokes are
+// centred geometrically. Fixed size, no scaling: 11 px diameter, the size the old
+// search-font-minus-one formula produced at 15, which looked right.
+// Hover/press background is the menu-title highlight, colours from setChromeStyle().
+class PanelCloseButton : public QAbstractButton {
+public:
+    explicit PanelCloseButton(QWidget *parent) : QAbstractButton(parent) { setMouseTracking(true); }
+    void setColors(const QColor &fg, const QColor &highlight, const QColor &highlightedText)
+    {
+        m_fg = fg; m_highlight = highlight; m_highlightedText = highlightedText;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        const bool hot = underMouse() || isDown();
+        if (hot) p.fillRect(rect(), m_highlight);
+        const qreal r = 5.5;   // 11 px diameter, always
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(hot ? m_highlightedText : m_fg, 1.87, Qt::SolidLine, Qt::RoundCap));
+        const QPointF c(width() / 2.0, height() / 2.0);
+        p.drawLine(c + QPointF(-r, -r), c + QPointF(r, r));
+        p.drawLine(c + QPointF(-r, r), c + QPointF(r, -r));
+    }
+    void enterEvent(QEnterEvent *) override { update(); }
+    void leaveEvent(QEvent *) override { update(); }
+
+private:
+    QColor m_fg = Qt::white, m_highlight = Qt::gray, m_highlightedText = Qt::white;
+};
+
 // Bottom results bar: only ever created after the first "In Document" search.
 // One row per matching line, "line: text"; a tiny cross in the top-right corner closes it.
 class SearchResultsPanel : public QWidget {
@@ -112,8 +148,7 @@ public:
     {
         m_title = new QLabel(this);
         m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // long titles never widen the window
-        m_close = new QToolButton(this);
-        m_close->setText(QStringLiteral("\u00d7"));
+        m_close = new PanelCloseButton(this);
         m_close->setFixedSize(16, 16);
         m_close->setToolTip(tr("Close search results"));
         m_list = new QListWidget(this);
@@ -130,7 +165,7 @@ public:
         lay->setSizeConstraint(QLayout::SetNoConstraint);     // layout must not impose a minimum height
         lay->addLayout(head); lay->addWidget(m_list, 1);
 
-        connect(m_close, &QToolButton::clicked, this, &SearchResultsPanel::closeRequested);
+        connect(m_close, &QAbstractButton::clicked, this, &SearchResultsPanel::closeRequested);
         const auto fire = [this](QListWidgetItem *it){
             if (it) emit resultChosen(it->data(Qt::UserRole).toInt(), it->data(Qt::UserRole + 1).toInt(),
                                       it->data(Qt::UserRole + 2).toInt());
@@ -154,10 +189,7 @@ public:
     // text, square corners. Transparent and window-text coloured normally.
     void setChromeStyle(const QColor &fg, const QColor &highlight, const QColor &highlightedText)
     {
-        m_close->setStyleSheet(QStringLiteral(
-            "QToolButton { background: transparent; color: %1; border: none; margin: 0; padding: 0; }"
-            "QToolButton:hover, QToolButton:pressed { background: %2; color: %3; }")
-            .arg(fg.name(), highlight.name(), highlightedText.name()));
+        m_close->setColors(fg, highlight, highlightedText);
     }
     void setResultFont(const QFont &f) { m_title->setFont(f); m_list->setFont(f); }
     void setResults(const QString &query, const QVector<SearchHit> &hits, bool truncated, bool badRegex,
@@ -188,7 +220,7 @@ signals:
     void resultChosen(int line, int col, int len);
     void closeRequested();
 private:
-    QLabel *m_title; QToolButton *m_close; QListWidget *m_list;
+    QLabel *m_title; PanelCloseButton *m_close; QListWidget *m_list;
 };
 
 // Compact find & replace dialog (Ctrl+H).
