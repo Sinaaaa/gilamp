@@ -1,9 +1,4 @@
 #include "Theme.h"
-#include <QDir>
-#include <QFileInfo>
-#include <QFile>
-#include <QSettings>
-#include <QStandardPaths>
 
 static QColor C(const char *h) { return QColor(QString::fromLatin1(h)); }
 
@@ -467,116 +462,9 @@ QStringList Theme::builtinNames()
              QStringLiteral("Kanagawa"), QStringLiteral("Nightfox"), QStringLiteral("Nord"),
              QStringLiteral("Rose Pine") };
 }
-QString Theme::dir()
-{
-    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-         + QStringLiteral("/Gilamp/themes");
-}
 QStringList Theme::names()
 {
-    QDir d(dir());
-    if (!d.exists()) return builtinNames();
-    QStringList out;
-    for (const QString &f : d.entryList({ QStringLiteral("*.ini") }, QDir::Files, QDir::Name)) {
-        QSettings s(d.filePath(f), QSettings::IniFormat);
-        out << s.value(QStringLiteral("Theme/name"), QFileInfo(f).baseName()).toString();
-    }
-    return out.isEmpty() ? builtinNames() : out;
-}
-static void writeSample(const QDir &d, const QString &file, const Theme &t)
-{
-    QFile f(d.filePath(file));
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) return;
-    const auto hex = [](const QColor &c){ return c.name(QColor::HexRgb).toLatin1(); };
-    QByteArray out;
-    out += "; Copy this file, rename it, edit the hex values, reopen the\n";
-    out += "; theme dropdown to pick it up. Missing keys fall back to the built-in\n";
-    out += "; theme of the same name, so a theme file only needs the keys it changes.\n";
-    out += "; [Syntax] = one colour per kind of syntax element; [Style] = none, bold, italic or bold italic.\n";
-    out += "[Theme]\nname=" + t.name.toUtf8() + "\n\n[UI]\n";
-    out += "window=" + hex(t.window) + "\nwindowText=" + hex(t.windowText) + "\nbase=" + hex(t.base)
-        + "\nalternateBase=" + hex(t.alternateBase) + "\ntext=" + hex(t.text)
-        + "\nbutton=" + hex(t.button) + "\nbuttonText=" + hex(t.buttonText)
-        + "\nhighlight=" + hex(t.highlight) + "\nhighlightedText=" + hex(t.highlightedText)
-        + "\nmid=" + hex(t.mid) + "\nmidlight=" + hex(t.midlight) + "\ndark=" + hex(t.dark)
-        + "\nshadow=" + hex(t.shadow) + "\nlink=" + hex(t.link) + "\n\n[Editor]\n";
-    out += "background=" + hex(t.editorBackground) + "\nforeground=" + hex(t.editorForeground)
-        + "\ncaret=" + hex(t.caret) + "\nselection=" + hex(t.selection)
-        + "\nselectionText=" + hex(t.selectionText) + "\nlineNumber=" + hex(t.lineNumber)
-        + "\nlineNumberBackground=" + hex(t.lineNumberBackground) + "\nfold=" + hex(t.fold)
-        + "\nfoldBackground=" + hex(t.foldBackground) + "\n\n[Syntax]\n";
-    for (int i = 0; i < Languages::CatCount; ++i)
-        out += QByteArray(Languages::catKey(Languages::Cat(i))) + "=" + hex(t.syntax[i]) + "\n";
-    out += "\n[Style]\n";
-    for (int i = 0; i < Languages::CatCount; ++i) {
-        const int fs = t.fontStyle[i];
-        out += QByteArray(Languages::catKey(Languages::Cat(i))) + "="
-            + ((fs & Languages::FsBold) && (fs & Languages::FsItalic) ? "bold italic"
-               : (fs & Languages::FsBold) ? "bold" : (fs & Languages::FsItalic) ? "italic" : "none") + "\n";
-    }
-    f.write(out);
-}
-bool Theme::ensureSamples()
-{
-    QDir d(dir());
-    if (d.exists()) return false;               // already created once: never overwrite user edits
-    if (!d.mkpath(QStringLiteral("."))) return false;
-    writeSample(d, QStringLiteral("tokyo-night-storm.ini"), builtin(QStringLiteral("Tokyo Night Storm")));
-    writeSample(d, QStringLiteral("tokyo-night.ini"),       builtin(QStringLiteral("Tokyo Night")));
-    writeSample(d, QStringLiteral("tokyo-night-light.ini"), builtin(QStringLiteral("Tokyo Night Light")));
-    writeSample(d, QStringLiteral("catppuccin-frappe.ini"),     builtin(QStringLiteral("Catppuccin Frappe")));
-    writeSample(d, QStringLiteral("catppuccin-macchiato.ini"),  builtin(QStringLiteral("Catppuccin Macchiato")));
-    writeSample(d, QStringLiteral("catppuccin-mocha.ini"),      builtin(QStringLiteral("Catppuccin Mocha")));
-    writeSample(d, QStringLiteral("catppuccin-latte.ini"),      builtin(QStringLiteral("Catppuccin Latte")));
-    writeSample(d, QStringLiteral("dracula.ini"),               builtin(QStringLiteral("Dracula")));
-    writeSample(d, QStringLiteral("everforest.ini"),            builtin(QStringLiteral("Everforest")));
-    writeSample(d, QStringLiteral("gruvbox.ini"),               builtin(QStringLiteral("Gruvbox")));
-    writeSample(d, QStringLiteral("kanagawa.ini"),              builtin(QStringLiteral("Kanagawa")));
-    writeSample(d, QStringLiteral("nightfox.ini"),              builtin(QStringLiteral("Nightfox")));
-    writeSample(d, QStringLiteral("nord.ini"),                  builtin(QStringLiteral("Nord")));
-    writeSample(d, QStringLiteral("rose-pine.ini"),             builtin(QStringLiteral("Rose Pine")));
-    return true;
-}
-Theme Theme::load(const QString &name)
-{
-    Theme t = builtin(name);
-    QDir d(dir());
-    if (!d.exists()) return t;
-    for (const QString &f : d.entryList({ QStringLiteral("*.ini") }, QDir::Files)) {
-        QSettings s(d.filePath(f), QSettings::IniFormat);
-        if (s.value(QStringLiteral("Theme/name"), QFileInfo(f).baseName()).toString() != name) continue;
-        const auto col = [&](const char *group, const char *key, const QColor &fallback){
-            return QColor(s.value(QString::fromLatin1(group) + QLatin1Char('/') + QString::fromLatin1(key),
-                                  fallback.name(QColor::HexRgb)).toString());
-        };
-        t.name = name;
-        t.window = col("UI","window",t.window); t.windowText = col("UI","windowText",t.windowText);
-        t.base = col("UI","base",t.base); t.alternateBase = col("UI","alternateBase",t.alternateBase);
-        t.text = col("UI","text",t.text); t.button = col("UI","button",t.button);
-        t.buttonText = col("UI","buttonText",t.buttonText); t.highlight = col("UI","highlight",t.highlight);
-        t.highlightedText = col("UI","highlightedText",t.highlightedText); t.mid = col("UI","mid",t.mid);
-        t.midlight = col("UI","midlight",t.midlight); t.dark = col("UI","dark",t.dark);
-        t.shadow = col("UI","shadow",t.shadow); t.link = col("UI","link",t.link);
-        t.editorBackground = col("Editor","background",t.editorBackground);
-        t.editorForeground = col("Editor","foreground",t.editorForeground);
-        t.caret = col("Editor","caret",t.caret); t.selection = col("Editor","selection",t.selection);
-        t.selectionText = col("Editor","selectionText",t.selectionText);
-        t.lineNumber = col("Editor","lineNumber",t.lineNumber);
-        t.lineNumberBackground = col("Editor","lineNumberBackground",t.lineNumberBackground);
-        t.fold = col("Editor","fold",t.fold); t.foldBackground = col("Editor","foldBackground",t.foldBackground);
-        for (int i = 0; i < Languages::CatCount; ++i) {
-            const char *key = Languages::catKey(Languages::Cat(i));
-            t.syntax[i] = col("Syntax", key, t.syntax[i]);
-            if (i == Languages::Doc && !s.contains(QStringLiteral("Syntax/doc")))
-                t.syntax[i] = t.syntax[Languages::String];   // older/custom theme files: follow their string colour
-            const QString sv = s.value(QStringLiteral("Style/") + QString::fromLatin1(key)).toString().toLower();
-            if (!sv.isEmpty())
-                t.fontStyle[i] = (sv.contains(QLatin1String("bold")) ? Languages::FsBold : 0)
-                               | (sv.contains(QLatin1String("italic")) ? Languages::FsItalic : 0);
-        }
-        return t;
-    }
-    return t;
+    return builtinNames();
 }
 
 void Theme::hotSwapGreenPurple()

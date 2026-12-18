@@ -47,8 +47,8 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_vMinLengthDivisor = new QSpinBox(this); m_vMinLengthDivisor->setRange(4, 192);
     m_vMinLengthDivisor->setValue(cfg.vScrollMinLengthDivisor);
     m_vMinLengthDivisor->setToolTip(tr("Right tab painted length is never less than screen height / divisor. Lower forces a longer tab. Default 27"));
-    m_theme = new ThemeComboBox(this);
-    m_theme->addItems(Theme::names());   // builtins until first open; see ThemeComboBox
+    m_theme = new QComboBox(this);
+    m_theme->addItems(Theme::names());
     m_theme->setCurrentText(cfg.theme);
     auto *textForm = new QFormLayout; textForm->addRow(tr("Font:"), m_font); textForm->addRow(tr("Size:"), m_size);
     auto *gutterForm = new QFormLayout; gutterForm->addRow(tr("Font:"), m_gutterFont);

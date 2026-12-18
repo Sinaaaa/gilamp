@@ -6,7 +6,7 @@
 namespace Languages {
 
 // Colour categories. These are the "kinds of syntax element" every theme colours; the order
-// here must match catKey() in Languages.cpp (it is also the key order in theme .ini files).
+// here must match catKey() in Languages.cpp .
 // Reference colours are Tokyo Night Storm (VS Code) so you can see what each one is for.
 enum Cat {
     Default,    // plain identifiers and variables                     #c0caf5
@@ -34,7 +34,7 @@ enum Cat {
     CatCount
 };
 
-// Font style bits (theme [Style] section; a StyleMap entry may override its category)
+// Font style bits (per-category theme font style; a StyleMap entry may override its category)
 enum { FsNone = 0, FsBold = 1, FsItalic = 2 };
 
 struct StyleMap { int style; Cat cat; int fs = -1; };   // fs -1 = use the theme's style for the category
@@ -54,7 +54,7 @@ struct Lang {
 // nullptr = plain text
 const Lang *forFile(const QString &fileName);
 
-// Key used for a category in theme files ("keyword", "function", ...)
+// Short lowercase name for a category ("keyword", "function", ...)
 const char *catKey(Cat c);
 
 // How a language writes comments. `line` set: line comments ("//", "#", "--", "REM").

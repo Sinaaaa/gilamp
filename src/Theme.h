@@ -4,21 +4,12 @@
 #include <QStringList>
 #include "Languages.h"
 
-// A theme is one .ini file in <config>/Gilamp/themes/.
-// Users copy a sample and edit the hex values; no code changes needed.
-// Keys are grouped so a theme controls the WHOLE window, not just code:
-//   [Theme]  name = ...
-//   [UI]     window, windowText, base, alternateBase, text, button,
-//            buttonText, highlight, highlightedText, mid, midlight,
-//            dark, shadow, link
-//   [Editor] background, foreground, caret, selection, selectionText,
-//            lineNumber, lineNumberBackground, fold, foldBackground
-//   [Syntax] one colour per kind of syntax element (see Languages::Cat):
-//            default, comment, keyword, function, type, class, string, doc, number,
-//            constant, property, tag, attribute, preproc, operator, builtin,
-//            this, escape, regex, link, error, heading
-//   [Style]  same keys as [Syntax]; value is none, bold, italic or "bold italic"
-// Any key left out falls back to the built-in theme of the same name.
+// A theme is a built-in colour set (see Theme.cpp). Nothing is read from or written to disk.
+// It controls the WHOLE window, not just code:
+//   UI      Qt palette colours (window, text, button, highlight, ...)
+//   Editor  background, foreground, caret, selection, line numbers, fold margin
+//   Syntax  one colour per kind of syntax element (see Languages::Cat)
+//   Style   font style (bold / italic) per syntax category
 struct Theme {
     QString name;
     // UI (Qt palette)
@@ -38,13 +29,7 @@ struct Theme {
     // the same lightness. Theme files on disk are never touched.
     void hotSwapGreenPurple();
 
-    static QString dir();                 // <config>/Gilamp/themes/
-    static QStringList builtinNames();    // Tokyo Night (Storm/Night/Light), Catppuccin (4)
-    static QStringList names();           // files on disk, or builtins if folder missing
-    // Create themes/ + the sample files, but ONLY if the folder does not
-    // exist yet. Called when the theme dropdown is first opened, never at
-    // startup, so a user who never touches themes gets no folder at all.
-    static bool ensureSamples();
-    static Theme load(const QString &name);   // builtin fallback if no file
-    static Theme builtin(const QString &name);
+    static QStringList builtinNames();    // Tokyo Night (Storm/Night/Light), Catppuccin (4), ...
+    static QStringList names();           // same as builtinNames(), for the preferences dropdown
+    static Theme builtin(const QString &name);   // unknown name -> Tokyo Night Storm
 };

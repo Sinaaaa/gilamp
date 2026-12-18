@@ -8,25 +8,6 @@
 class QFontComboBox;
 class QSpinBox;
 class QDoubleSpinBox;
-// Theme combo that generates the sample themes the FIRST time it is opened:
-// Theme::ensureSamples() only creates themes/ if it does not exist yet,
-// so the folder appears on demand, never at startup, and never overwrites
-// a user's edited themes.
-class ThemeComboBox : public QComboBox {
-    Q_OBJECT
-public:
-    using QComboBox::QComboBox;
-protected:
-    void showPopup() override
-    {
-        if (Theme::ensureSamples()) { /* folder just created: pick up the new files */ }
-        const QString cur = currentText();
-        clear();
-        addItems(Theme::names());
-        setCurrentText(cur);
-        QComboBox::showPopup();
-    }
-};
 class PreferencesDialog : public QDialog {
     Q_OBJECT
 public:
@@ -45,7 +26,7 @@ private:
     QFontComboBox *m_menuFont; QSpinBox *m_menuSize; QSpinBox *m_menuMarginH; QSpinBox *m_menuMarginV;
     QFontComboBox *m_searchFont; QSpinBox *m_searchSize;
     QSpinBox *m_searchHeight;
-    ThemeComboBox *m_theme;
+    QComboBox *m_theme;
     QCheckBox *m_hotSwap;
     QSpinBox *m_rbSpeed; QDoubleSpinBox *m_rbMult;
     int m_contentWidth = 0;   // settings content width, for the minimum-width calculation
