@@ -145,9 +145,9 @@ MainWindow::MainWindow(const QString &initialFile)
     m_toastTimer->setSingleShot(true);
     connect(m_toastTimer, &QTimer::timeout, m_toast, &QLabel::hide);
 
-    m_split = new QSplitter(Qt::Vertical, central);
+    m_split = new PillSplitter(Qt::Vertical, central);
     m_split->setChildrenCollapsible(false);
-    m_split->setHandleWidth(3);
+    m_split->setHandleWidth(8);   // pill strip; applyStyles refines it from the thickness divisor
     vlay->addWidget(m_split, 1);
 
     setCentralWidget(central);
@@ -771,6 +771,9 @@ void MainWindow::applyStyles()
     }
     const QString sbCss = scrollbarCss(m_theme);
     applyEditorScrollStyle(m_ed, m_theme, m_hInset, m_cfg);
+    if (auto *split = dynamic_cast<PillSplitter *>(m_split))
+        split->setHandleStyle(bg, fg, m_cfg.hScrollThicknessDivisor, m_cfg.hScrollMaxLengthDivisor);
+    if (m_results) m_results->setChromeStyle(m_theme.windowText, m_theme.highlight, m_theme.highlightedText);
     if (m_results) m_results->setScrollStyle(sbCss, m_theme.editorBackground, m_theme.mid,
                                              m_theme.midlight, m_cfg.vScrollThicknessDivisor,
                                              2 * m_cfg.vScrollMinLengthDivisor);   // tiny bar: half the minimum tab length
@@ -1681,6 +1684,7 @@ void MainWindow::ensureResults()
     m_results->setScrollStyle(scrollbarCss(m_theme), m_theme.editorBackground, m_theme.mid,
                               m_theme.midlight, m_cfg.vScrollThicknessDivisor,
                               2 * m_cfg.vScrollMinLengthDivisor);   // tiny bar: half the minimum tab length
+    m_results->setChromeStyle(m_theme.windowText, m_theme.highlight, m_theme.highlightedText);
     installScrollEdgeGrab();   // panel is created lazily, after applyStyles last ran
 }
 

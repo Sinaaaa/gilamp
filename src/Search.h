@@ -114,7 +114,6 @@ public:
         m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // long titles never widen the window
         m_close = new QToolButton(this);
         m_close->setText(QStringLiteral("\u00d7"));
-        m_close->setAutoRaise(true);
         m_close->setFixedSize(16, 16);
         m_close->setToolTip(tr("Close search results"));
         m_list = new QListWidget(this);
@@ -124,7 +123,7 @@ public:
         m_list->setTextElideMode(Qt::ElideNone);
 
         auto *head = new QHBoxLayout;
-        head->setContentsMargins(6, 1, 2, 1); head->setSpacing(4);
+        head->setContentsMargins(6, 1, 0, 1); head->setSpacing(4);   // close cross hugs the right edge
         head->addWidget(m_title, 1); head->addWidget(m_close, 0, Qt::AlignTop);
         auto *lay = new QVBoxLayout(this);
         lay->setContentsMargins(0, 0, 0, 0); lay->setSpacing(0);
@@ -150,6 +149,15 @@ public:
         m_list->horizontalScrollBar()->setStyleSheet(css);
         applyVerticalScrollStyle(this, m_list->verticalScrollBar(), track, handle, hot,
                                  vThicknessDivisor, vMinLengthDivisor);
+    }
+    // Close cross hover, same effect as the menu titles: highlight background, highlighted
+    // text, square corners. Transparent and window-text coloured normally.
+    void setChromeStyle(const QColor &fg, const QColor &highlight, const QColor &highlightedText)
+    {
+        m_close->setStyleSheet(QStringLiteral(
+            "QToolButton { background: transparent; color: %1; border: none; margin: 0; padding: 0; }"
+            "QToolButton:hover, QToolButton:pressed { background: %2; color: %3; }")
+            .arg(fg.name(), highlight.name(), highlightedText.name()));
     }
     void setResultFont(const QFont &f) { m_title->setFont(f); m_list->setFont(f); }
     void setResults(const QString &query, const QVector<SearchHit> &hits, bool truncated, bool badRegex,

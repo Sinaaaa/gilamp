@@ -26,6 +26,8 @@
 #include <QProxyStyle>
 #include <QScreen>
 #include <QScrollBar>
+#include <QSplitter>
+#include <QSplitterHandle>
 #include <QStyleOptionSlider>
 #include <QTimer>
 #include <QWidget>
@@ -138,6 +140,77 @@ private:
     int m_inset = 0;
     int m_vThickDivisor = kVThickDivisor, m_hThickDivisor = kHThickDivisor;
     int m_hMaxLengthDivisor = kHMaxLengthDivisor, m_vMinLengthDivisor = kVMinLengthDivisor;
+};
+
+// Splitter handle painted like the editor's bottom scrollbar tab: same painted thickness and
+// length from the horizontal divisors, centred in a slightly taller clickable strip on a
+// track-coloured background. Colour is the caller's choice (the results panel uses the basic
+// text colour, so it does not read as another scrollbar). Vertical splitter only: the pill
+// is horizontal. No Q_OBJECT needed: only paintEvent / createHandle are overridden.
+class PillSplitterHandle : public QSplitterHandle {
+public:
+    PillSplitterHandle(Qt::Orientation o, QSplitter *parent) : QSplitterHandle(o, parent)
+    {
+        setMouseTracking(true);
+    }
+    void setPillStyle(const QColor &track, const QColor &pill, int hThickDivisor, int hMaxLengthDivisor)
+    {
+        m_track = track; m_pill = pill;
+        m_hThickDivisor = qBound(60, hThickDivisor, 1080);
+        m_hMaxLengthDivisor = qBound(4, hMaxLengthDivisor, 192);
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.fillRect(rect(), m_track);
+        const QScreen *s = screen() ? screen() : QGuiApplication::primaryScreen();
+        const int thick = s ? qMax(2, qRound(qreal(s->geometry().height()) / m_hThickDivisor)) : 4;
+        const int len = s ? qMax(1, s->geometry().width() / m_hMaxLengthDivisor) : 40;
+        const int t = qMin(thick, height()), l = qMin(len, width());
+        const QRect pill((width() - l) / 2, (height() - t) / 2, l, t);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(m_pill);
+        p.drawRoundedRect(QRectF(pill), t / 2.0, t / 2.0);   // pill ends, as the scrollbar tab
+    }
+
+private:
+    QColor m_track = Qt::black, m_pill = Qt::white;
+    int m_hThickDivisor = EditorScrollStyle::kHThickDivisor;
+    int m_hMaxLengthDivisor = EditorScrollStyle::kHMaxLengthDivisor;
+};
+
+class PillSplitter : public QSplitter {
+public:
+    explicit PillSplitter(Qt::Orientation o, QWidget *parent = nullptr) : QSplitter(o, parent) {}
+    void setHandleStyle(const QColor &track, const QColor &pill, int hThickDivisor, int hMaxLengthDivisor)
+    {
+        m_track = track; m_pill = pill;
+        m_hThickDivisor = qBound(60, hThickDivisor, 1080);
+        m_hMaxLengthDivisor = qBound(4, hMaxLengthDivisor, 192);
+        const QScreen *s = screen() ? screen() : QGuiApplication::primaryScreen();
+        const int thick = s ? qMax(2, qRound(qreal(s->geometry().height()) / m_hThickDivisor)) : 4;
+        setHandleWidth(thick + 4);   // clickable strip a little taller than the pill itself
+        for (int i = 1; i < count(); ++i)
+            if (auto *h = dynamic_cast<PillSplitterHandle *>(handle(i)))
+                h->setPillStyle(m_track, m_pill, m_hThickDivisor, m_hMaxLengthDivisor);
+    }
+
+protected:
+    QSplitterHandle *createHandle() override
+    {
+        auto *h = new PillSplitterHandle(orientation(), this);
+        h->setPillStyle(m_track, m_pill, m_hThickDivisor, m_hMaxLengthDivisor);
+        return h;
+    }
+
+private:
+    QColor m_track = Qt::black, m_pill = Qt::white;
+    int m_hThickDivisor = EditorScrollStyle::kHThickDivisor;
+    int m_hMaxLengthDivisor = EditorScrollStyle::kHMaxLengthDivisor;
 };
 
 // The square where the vertical and horizontal bars meet. With no corner widget set, nothing
