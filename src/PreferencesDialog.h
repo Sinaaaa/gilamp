@@ -32,6 +32,8 @@ public:
     explicit PreferencesDialog(const Config &cfg, QWidget *parent = nullptr);
     void apply(Config &cfg) const;
     void setScrollStyle(const QString &css);   // same slim scrollbar as the text view
+signals:
+    void applyRequested();   // Apply button: same work as OK, dialog stays open
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;   // swallows the mouse wheel on spin/combo boxes
 private:
@@ -43,4 +45,6 @@ private:
     ThemeComboBox *m_theme;
     QCheckBox *m_hotSwap;
     QSpinBox *m_rbSpeed; QDoubleSpinBox *m_rbMult;
+    QSpinBox *m_vThickDivisor; QSpinBox *m_hThickDivisor;
+    QSpinBox *m_hMaxLengthDivisor; QSpinBox *m_vMinLengthDivisor;
 };

@@ -652,7 +652,7 @@ static QString scrollbarCss(const Theme &t, int hInset = 0, const QColor &track 
 // Give the editor's two scrollbars the flat themed look through EditorScrollStyle (colours from the theme, the
 // horizontal bar inset by the gutter). The style is created once and lives as a child of the editor; later calls only
 // refresh colours/inset and repaint. Handle length limits (width/48, height/27) are inside the style.
-static void applyEditorScrollStyle(ScintillaEditBase *ed, const Theme &t, int hInset)
+static void applyEditorScrollStyle(ScintillaEditBase *ed, const Theme &t, int hInset, const Config &cfg)
 {
     EditorScrollStyle *st = nullptr;   // no Q_OBJECT in EditorScrollStyle, so findChild<T>() will not compile; dynamic_cast instead
     for (QObject *child : ed->children())
@@ -661,6 +661,8 @@ static void applyEditorScrollStyle(ScintillaEditBase *ed, const Theme &t, int hI
     if (fresh) st = new EditorScrollStyle(nullptr);
     st->setColors(t.editorBackground, t.mid, t.midlight);
     st->setHInset(hInset);
+    st->setThicknessDivisors(cfg.vScrollThicknessDivisor, cfg.hScrollThicknessDivisor);
+    st->setLengthDivisors(cfg.hScrollMaxLengthDivisor, cfg.vScrollMinLengthDivisor);
     if (fresh) st->setParent(ed);
     for (QScrollBar *bar : { ed->verticalScrollBar(), ed->horizontalScrollBar() }) {
         if (!bar) continue;
@@ -679,7 +681,7 @@ void MainWindow::syncHScrollInset()
     for (int m = 0; m < 3; ++m) edge += int(sci(SCI_GETMARGINWIDTHN, m));
     if (edge == m_hInset) return;
     m_hInset = edge;
-    applyEditorScrollStyle(m_ed, m_theme, m_hInset);
+    applyEditorScrollStyle(m_ed, m_theme, m_hInset, m_cfg);
 }
 
 void MainWindow::applyStyles()
@@ -747,7 +749,7 @@ void MainWindow::applyStyles()
         }
     }
     const QString sbCss = scrollbarCss(m_theme);
-    applyEditorScrollStyle(m_ed, m_theme, m_hInset);
+    applyEditorScrollStyle(m_ed, m_theme, m_hInset, m_cfg);
     if (m_results) m_results->setScrollStyle(sbCss);
     installScrollEdgeGrab();
     applyView();
@@ -1428,14 +1430,16 @@ void MainWindow::preferences()
     dlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.window));   // track = dialog background
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowModality(Qt::NonModal);
-    connect(dlg, &QDialog::accepted, this, [this, dlg]{
+    auto applyPrefs = [this, dlg]{
         dlg->apply(m_cfg);
         m_cfg.save();
         applyTheme();
         applyStyles();
         applyMenuFont();
         applySearchFont();
-    });
+    };
+    connect(dlg, &PreferencesDialog::applyRequested, this, applyPrefs);   // Apply: same work, dialog stays open
+    connect(dlg, &QDialog::accepted, this, applyPrefs);
     dlg->show();   // NOT open(): QDialog::open() is modal by definition and overrides NonModal
 }
 

@@ -34,6 +34,18 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_rbMult = new QDoubleSpinBox(this); m_rbMult->setRange(1.0, 20.0); m_rbMult->setSingleStep(0.5);
     m_rbMult->setDecimals(1); m_rbMult->setSuffix(tr("x")); m_rbMult->setValue(cfg.rubberMultiplier);
     m_rbMult->setToolTip(tr("Applied after the view has been auto-scrolling for 3 seconds"));
+    m_vThickDivisor = new QSpinBox(this); m_vThickDivisor->setRange(60, 1080); m_vThickDivisor->setSingleStep(5);
+    m_vThickDivisor->setValue(cfg.vScrollThicknessDivisor);
+    m_vThickDivisor->setToolTip(tr("Vertical tab thickness is round(screen width / divisor). Lower is thicker. Default 240"));
+    m_hThickDivisor = new QSpinBox(this); m_hThickDivisor->setRange(60, 1080); m_hThickDivisor->setSingleStep(5);
+    m_hThickDivisor->setValue(cfg.hScrollThicknessDivisor);
+    m_hThickDivisor->setToolTip(tr("Horizontal tab thickness is round(screen height / divisor). Lower is thicker. Default 270"));
+    m_hMaxLengthDivisor = new QSpinBox(this); m_hMaxLengthDivisor->setRange(4, 192);
+    m_hMaxLengthDivisor->setValue(cfg.hScrollMaxLengthDivisor);
+    m_hMaxLengthDivisor->setToolTip(tr("Bottom tab painted length is never more than screen width / divisor. Lower allows a longer tab. Default 48"));
+    m_vMinLengthDivisor = new QSpinBox(this); m_vMinLengthDivisor->setRange(4, 192);
+    m_vMinLengthDivisor->setValue(cfg.vScrollMinLengthDivisor);
+    m_vMinLengthDivisor->setToolTip(tr("Right tab painted length is never less than screen height / divisor. Lower forces a longer tab. Default 27"));
     m_theme = new ThemeComboBox(this);
     m_theme->addItems(Theme::names());   // builtins until first open; see ThemeComboBox
     m_theme->setCurrentText(cfg.theme);
@@ -47,11 +59,17 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     auto *scrollForm = new QFormLayout;
     scrollForm->addRow(tr("Rubberband scrolling speed:"), m_rbSpeed);
     scrollForm->addRow(tr("Rubberband S. speed multiplier:"), m_rbMult);
+    scrollForm->addRow(tr("Vertical tab thickness divisor:"), m_vThickDivisor);
+    scrollForm->addRow(tr("Horizontal tab thickness divisor:"), m_hThickDivisor);
+    scrollForm->addRow(tr("Horizontal tab max length divisor:"), m_hMaxLengthDivisor);
+    scrollForm->addRow(tr("Vertical tab min length divisor:"), m_vMinLengthDivisor);
     auto *themeForm = new QFormLayout; themeForm->addRow(tr("Theme:"), m_theme);
     // Hand-made buttons: setting standard buttons pulls the style's green-arrow / red-cross icons.
     auto *buttons = new QDialogButtonBox(this);
     buttons->addButton(tr("OK"), QDialogButtonBox::AcceptRole);
+    auto *applyButton = buttons->addButton(tr("Apply"), QDialogButtonBox::ApplyRole);
     buttons->addButton(tr("Cancel"), QDialogButtonBox::RejectRole);
+    connect(applyButton, &QPushButton::clicked, this, [this] { emit applyRequested(); });
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     auto *content = new QWidget;
@@ -61,7 +79,7 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     lay->addWidget(new QLabel(tr("Gutter (line numbers, fold boxes):"))); lay->addLayout(gutterForm);
     lay->addWidget(new QLabel(tr("Menu (top bar):"))); lay->addLayout(menuForm);
     lay->addWidget(new QLabel(tr("Search bar (results):"))); lay->addLayout(searchForm);
-    lay->addWidget(new QLabel(tr("Scrolling (drag-select beyond the edge):"))); lay->addLayout(scrollForm);
+    lay->addWidget(new QLabel(tr("Scrolling:"))); lay->addLayout(scrollForm);
     // All the settings live in a scroll area capped to roughly the old dialog height, so more
     // sections can be added without growing the window; OK/Cancel stay pinned underneath.
     auto *scroll = new QScrollArea(this);
@@ -98,6 +116,8 @@ void PreferencesDialog::apply(Config &cfg) const
     cfg.searchHeightPct = m_searchHeight->value();
     cfg.theme = m_theme->currentText(); cfg.hotSwap = m_hotSwap->isChecked();
     cfg.rubberSpeed = m_rbSpeed->value(); cfg.rubberMultiplier = m_rbMult->value();
+    cfg.vScrollThicknessDivisor = m_vThickDivisor->value(); cfg.hScrollThicknessDivisor = m_hThickDivisor->value();
+    cfg.hScrollMaxLengthDivisor = m_hMaxLengthDivisor->value(); cfg.vScrollMinLengthDivisor = m_vMinLengthDivisor->value();
 }
 
 void PreferencesDialog::setScrollStyle(const QString &css)
