@@ -2,6 +2,7 @@
 #include "PreferencesDialog.h"
 #include "Languages.h"
 #include "Theme.h"
+#include "ScrollStyle.h"
 #include <QApplication>
 #include "Search.h"
 #include "FilePicker.h"
@@ -435,9 +436,7 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         // transitions.
         const auto setEdgeHover = [](QScrollBar *bar, bool on) {
             if (!bar || bar->property("edgeHover").toBool() == on) return;
-            bar->setProperty("edgeHover", on);
-            bar->style()->unpolish(bar);
-            bar->style()->polish(bar);
+            bar->setProperty("edgeHover", on);   // read by EditorScrollStyle when painting
             bar->update();
         };
         const auto clearEdgeHover = [&] {
@@ -634,21 +633,41 @@ static intptr_t bgr(unsigned rgb)     { return ((rgb >> 16) & 0xFF) | (rgb & 0xF
 // Set on the scrollbar widgets themselves, so nothing else in the window is affected.
 static QString scrollbarCss(const Theme &t, int hInset = 0, const QColor &track = QColor())   // hInset: left gap of the horizontal bar (the gutter); track: default = editor background
 {
+    // Used by dialogs and the results bar. The EDITOR's two bars are drawn by EditorScrollStyle (ScrollStyle.h) with
+    // the same look, because a stylesheet cannot cap a handle's length.
     // Handles run flush to the OUTER edge (right for the vertical bar, bottom for the horizontal one), with the
     // visual gap on the inner side: a gap at the outer edge is dead track at a maximized/fullscreen window's edge.
-    // (Wayland compositors that report the absolute edge as "outside the surface" are handled in eventFilter().)
     return QStringLiteral(
         "QScrollBar:vertical { background: %1; width: 10px; margin: 0; border: none; }"
         "QScrollBar:horizontal { background: %1; height: 6px; margin: 0 0 0 %4px; border: none; }"
         "QScrollBar::handle:vertical { background: %2; border: none; border-radius: 4px; min-height: 28px; margin: 1px 0 1px 2px; }"
         "QScrollBar::handle:horizontal { background: %2; border: none; border-radius: 2px; min-width: 28px; margin: 2px 1px 0 1px; }"
         "QScrollBar::handle:hover, QScrollBar::handle:pressed { background: %3; }"
-        "QScrollBar[edgeHover=\"true\"]::handle:vertical, "
-        "QScrollBar[edgeHover=\"true\"]::handle:horizontal { background: %3; }"
         "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }"
         "QScrollBar::add-page, QScrollBar::sub-page { background: none; }")
         .arg((track.isValid() ? track : t.editorBackground).name(), t.mid.name(), t.midlight.name())
         .arg(hInset);
+}
+
+// Give the editor's two scrollbars the flat themed look through EditorScrollStyle (colours from the theme, the
+// horizontal bar inset by the gutter). The style is created once and lives as a child of the editor; later calls only
+// refresh colours/inset and repaint. Handle length limits (width/48, height/27) are inside the style.
+static void applyEditorScrollStyle(ScintillaEditBase *ed, const Theme &t, int hInset)
+{
+    EditorScrollStyle *st = nullptr;   // no Q_OBJECT in EditorScrollStyle, so findChild<T>() will not compile; dynamic_cast instead
+    for (QObject *child : ed->children())
+        if ((st = dynamic_cast<EditorScrollStyle *>(child))) break;
+    const bool fresh = !st;
+    if (fresh) st = new EditorScrollStyle(nullptr);
+    st->setColors(t.editorBackground, t.mid, t.midlight);
+    st->setHInset(hInset);
+    if (fresh) st->setParent(ed);
+    for (QScrollBar *bar : { ed->verticalScrollBar(), ed->horizontalScrollBar() }) {
+        if (!bar) continue;
+        if (fresh) { bar->setStyleSheet(QString()); bar->setStyle(st); }
+        bar->updateGeometry();
+        bar->update();
+    }
 }
 
 // The horizontal scrollbar spans the whole viewport, gutter included; the gutter never scrolls
@@ -660,7 +679,7 @@ void MainWindow::syncHScrollInset()
     for (int m = 0; m < 3; ++m) edge += int(sci(SCI_GETMARGINWIDTHN, m));
     if (edge == m_hInset) return;
     m_hInset = edge;
-    m_ed->horizontalScrollBar()->setStyleSheet(scrollbarCss(m_theme, m_hInset));
+    applyEditorScrollStyle(m_ed, m_theme, m_hInset);
 }
 
 void MainWindow::applyStyles()
@@ -728,8 +747,7 @@ void MainWindow::applyStyles()
         }
     }
     const QString sbCss = scrollbarCss(m_theme);
-    m_ed->verticalScrollBar()->setStyleSheet(sbCss);
-    m_ed->horizontalScrollBar()->setStyleSheet(scrollbarCss(m_theme, m_hInset));
+    applyEditorScrollStyle(m_ed, m_theme, m_hInset);
     if (m_results) m_results->setScrollStyle(sbCss);
     installScrollEdgeGrab();
     applyView();
