@@ -690,6 +690,7 @@ static void applyEditorScrollStyle(ScintillaEditBase *ed, const Theme &t, int hI
         bar->updateGeometry();
         bar->update();
     }
+    applyScrollCorner(ed, t.editorBackground);   // the square where the two bars meet
 }
 
 // The horizontal scrollbar spans the whole viewport, gutter included; the gutter never scrolls

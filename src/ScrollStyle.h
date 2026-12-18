@@ -21,6 +21,7 @@
 #include <QList>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPalette>
 #include <QPointer>
 #include <QProxyStyle>
 #include <QScreen>
@@ -139,6 +140,29 @@ private:
     int m_hMaxLengthDivisor = kHMaxLengthDivisor, m_vMinLengthDivisor = kVMinLengthDivisor;
 };
 
+// The square where the vertical and horizontal bars meet. With no corner widget set, nothing
+// paints it: the window background shows through against the track colour, and the unowned
+// region can go stale while a splitter drag moves it. Give it a plain widget in the track
+// colour; it then moves and repaints with the scroll area layout. A corner widget created
+// elsewhere is left alone.
+inline void applyScrollCorner(QAbstractScrollArea *area, const QColor &track)
+{
+    if (!area) return;
+    QWidget *corner = area->cornerWidget();
+    if (corner && !corner->property("gilampScrollCorner").toBool()) return;
+    if (!corner) {
+        corner = new QWidget(area);
+        corner->setProperty("gilampScrollCorner", true);
+        area->setCornerWidget(corner);
+    }
+    QPalette pal = corner->palette();
+    pal.setColor(QPalette::Window, track);
+    pal.setColor(QPalette::Base, track);
+    corner->setPalette(pal);
+    corner->setAutoFillBackground(true);
+    corner->update();
+}
+
 // Give a dialog's vertical scrollbar the editor tab's look and settings: same style, theme colours,
 // and the two vertical Preferences divisors (thickness + minimum length). The style is created once
 // per dialog and lives as its child; later calls only refresh colours/divisors and repaint. The
@@ -162,8 +186,10 @@ inline void applyVerticalScrollStyle(QWidget *owner, QScrollBar *bar, const QCol
     bar->setCursor(Qt::ArrowCursor);
     bar->updateGeometry();
     bar->update();
-    if (auto *area = qobject_cast<QAbstractScrollArea *>(bar->parentWidget()))
+    if (auto *area = qobject_cast<QAbstractScrollArea *>(bar->parentWidget())) {
+        applyScrollCorner(area, track);
         area->updateGeometry();   // thickness may have changed: let the scroll area re-lay-out the bar
+    }
 }
 
 // The editor's edge grab, vertical only, for dialog bars (see MainWindow::eventFilter for the full
