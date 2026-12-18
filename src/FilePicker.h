@@ -1,4 +1,5 @@
 #pragma once
+#include <QColor>
 #include <QDialog>
 #include <QString>
 
@@ -26,7 +27,10 @@ public:
 
     // dir: folder to show (falls back to home); fileName: pre-filled name (Save As)
     void setStart(const QString &dir, const QString &fileName = QString());
-    void setScrollStyle(const QString &css);   // slim theme scrollbars (list + places)
+    // Vertical bars (list + places): editor style, theme colours, vertical thickness/min-length
+    // divisors from Preferences. Horizontal bars keep the slim CSS.
+    void setScrollStyle(const QString &css, const QColor &track, const QColor &handle,
+                        const QColor &hot, int vThicknessDivisor, int vMinLengthDivisor);
     // ~/Downloads if it exists, otherwise the home folder
     static QString defaultStartDir();
 

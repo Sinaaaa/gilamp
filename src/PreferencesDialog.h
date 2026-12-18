@@ -1,5 +1,6 @@
 #pragma once
 #include <QCheckBox>
+#include <QColor>
 #include <QComboBox>
 #include <QDialog>
 #include "Config.h"
@@ -31,7 +32,9 @@ class PreferencesDialog : public QDialog {
 public:
     explicit PreferencesDialog(const Config &cfg, QWidget *parent = nullptr);
     void apply(Config &cfg) const;
-    void setScrollStyle(const QString &css);   // same slim scrollbar as the text view
+    // Vertical bar: editor style, theme colours, vertical thickness/min-length divisors.
+    void setScrollStyle(const QColor &track, const QColor &handle, const QColor &hot,
+                        int vThicknessDivisor, int vMinLengthDivisor);
 signals:
     void applyRequested();   // Apply button: same work as OK, dialog stays open
 protected:
@@ -45,6 +48,7 @@ private:
     ThemeComboBox *m_theme;
     QCheckBox *m_hotSwap;
     QSpinBox *m_rbSpeed; QDoubleSpinBox *m_rbMult;
+    int m_contentWidth = 0;   // settings content width, for the minimum-width calculation
     QSpinBox *m_vThickDivisor; QSpinBox *m_hThickDivisor;
     QSpinBox *m_hMaxLengthDivisor; QSpinBox *m_vMinLengthDivisor;
 };

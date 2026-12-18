@@ -1,4 +1,5 @@
 #include "FilePicker.h"
+#include "ScrollStyle.h"
 #include <QAbstractFileIconProvider>
 #include <QApplication>
 #include <QDir>
@@ -169,12 +170,16 @@ FilePicker::FilePicker(Mode mode, QWidget *parent) : QDialog(parent), m_mode(mod
     connect(m_name, &QLineEdit::textChanged, this, [this]{ resetConfirm(); });
 }
 
-void FilePicker::setScrollStyle(const QString &css)
+void FilePicker::setScrollStyle(const QString &css, const QColor &track, const QColor &handle,
+                                const QColor &hot, int vThicknessDivisor, int vMinLengthDivisor)
 {
-    for (QAbstractScrollArea *a : { static_cast<QAbstractScrollArea *>(m_view), static_cast<QAbstractScrollArea *>(m_places) }) {
-        a->verticalScrollBar()->setStyleSheet(css);
-        a->horizontalScrollBar()->setStyleSheet(css);
-    }
+    m_view->horizontalScrollBar()->setStyleSheet(css);
+    m_places->horizontalScrollBar()->setStyleSheet(css);
+    applyVerticalScrollStyle(this, m_places->verticalScrollBar(), track, handle, hot,
+                             vThicknessDivisor, vMinLengthDivisor);
+    applyVerticalScrollStyle(this, m_view->verticalScrollBar(), track, handle, hot,
+                             vThicknessDivisor, vMinLengthDivisor);
+    installVerticalScrollEdgeGrab(this, { m_places->verticalScrollBar(), m_view->verticalScrollBar() });
 }
 
 void FilePicker::fillPlaces()

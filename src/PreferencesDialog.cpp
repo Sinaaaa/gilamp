@@ -1,4 +1,5 @@
 #include "PreferencesDialog.h"
+#include "ScrollStyle.h"
 #include <QAbstractSpinBox>
 #include <QDialogButtonBox>
 #include <QPushButton>
@@ -88,7 +89,8 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setMaximumHeight(440);                   // <- the height cap (pixels)
-    setMinimumWidth(content->sizeHint().width() + style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 12);
+    m_contentWidth = content->sizeHint().width();
+    setMinimumWidth(m_contentWidth + style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 12);
     auto *outer = new QVBoxLayout(this);
     outer->addWidget(scroll, 1);
     outer->addWidget(buttons);
@@ -120,7 +122,14 @@ void PreferencesDialog::apply(Config &cfg) const
     cfg.hScrollMaxLengthDivisor = m_hMaxLengthDivisor->value(); cfg.vScrollMinLengthDivisor = m_vMinLengthDivisor->value();
 }
 
-void PreferencesDialog::setScrollStyle(const QString &css)
+void PreferencesDialog::setScrollStyle(const QColor &track, const QColor &handle, const QColor &hot,
+                                       int vThicknessDivisor, int vMinLengthDivisor)
 {
-    if (auto *s = findChild<QScrollArea *>()) s->verticalScrollBar()->setStyleSheet(css);   // horizontal bar is always off
+    auto *s = findChild<QScrollArea *>();
+    if (!s) return;
+    QScrollBar *bar = s->verticalScrollBar();   // horizontal bar is always off
+    applyVerticalScrollStyle(this, bar, track, handle, hot, vThicknessDivisor, vMinLengthDivisor);
+    installVerticalScrollEdgeGrab(this, { bar });
+    // Reserve the bar's real thickness, not the default style extent used at construction.
+    setMinimumWidth(m_contentWidth + bar->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, bar) + 12);
 }

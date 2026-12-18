@@ -751,6 +751,9 @@ void MainWindow::applyStyles()
     const QString sbCss = scrollbarCss(m_theme);
     applyEditorScrollStyle(m_ed, m_theme, m_hInset, m_cfg);
     if (m_results) m_results->setScrollStyle(sbCss);
+    if (m_fileDlg) m_fileDlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.base), m_theme.base,
+                                             m_theme.mid, m_theme.midlight,
+                                             m_cfg.vScrollThicknessDivisor, m_cfg.vScrollMinLengthDivisor);
     installScrollEdgeGrab();
     applyView();
     updateLineMargin(true);   // font metrics changed
@@ -1131,7 +1134,8 @@ void MainWindow::doOpenFile()
     if (m_fileDlg) return;   // one file dialog at a time
     auto *dlg = new FilePicker(FilePicker::Open, this);   // self-deleting, non-modal
     m_fileDlg = dlg;
-    dlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.base));
+    dlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.base), m_theme.base, m_theme.mid,
+                        m_theme.midlight, m_cfg.vScrollThicknessDivisor, m_cfg.vScrollMinLengthDivisor);
     dlg->setStart(FilePicker::defaultStartDir());          // ~/Downloads if present, else home
     // No raise()/activateWindow(): the WM decides focus.
     connect(dlg, &FilePicker::picked, this, [this](const QString &f){ openPath(f); });
@@ -1385,7 +1389,8 @@ void MainWindow::saveAsWithCallback(std::function<void(bool)> done)
     if (m_fileDlg) { done(false); return; }   // one file dialog at a time
     auto *dlg = new FilePicker(FilePicker::Save, this);
     m_fileDlg = dlg;
-    dlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.base));
+    dlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.base), m_theme.base, m_theme.mid,
+                        m_theme.midlight, m_cfg.vScrollThicknessDivisor, m_cfg.vScrollMinLengthDivisor);
     if (m_path.isEmpty()) dlg->setStart(FilePicker::defaultStartDir());
     else                  dlg->setStart(QFileInfo(m_path).absolutePath(), QFileInfo(m_path).fileName());
     // No raise()/activateWindow(): the WM decides focus.
@@ -1427,7 +1432,8 @@ void MainWindow::preferences()
 {
     // Same no-grab policy: heap dialog, non-modal, open() instead of exec().
     auto *dlg = new PreferencesDialog(m_cfg, this);
-    dlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.window));   // track = dialog background
+    dlg->setScrollStyle(m_theme.window, m_theme.mid, m_theme.midlight,   // track = dialog background
+                        m_cfg.vScrollThicknessDivisor, m_cfg.vScrollMinLengthDivisor);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowModality(Qt::NonModal);
     auto applyPrefs = [this, dlg]{
@@ -1435,6 +1441,8 @@ void MainWindow::preferences()
         m_cfg.save();
         applyTheme();
         applyStyles();
+        dlg->setScrollStyle(m_theme.window, m_theme.mid, m_theme.midlight,
+                            m_cfg.vScrollThicknessDivisor, m_cfg.vScrollMinLengthDivisor);
         applyMenuFont();
         applySearchFont();
     };

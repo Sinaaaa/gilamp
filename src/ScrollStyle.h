@@ -13,14 +13,22 @@
 //                   the tab, leaving the old inner gap; the tab stays flush with the outer edge.
 // Limits and thickness are read from the bar's current screen on every call, so moving the window to another monitor just works.
 // Lengths below are the PAINTED handle; the slider rect is 2 px longer (1 px margin at each end), as with the old CSS.
+#include <QAbstractScrollArea>
 #include <QColor>
+#include <QCursor>
+#include <QEvent>
 #include <QGuiApplication>
+#include <QList>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QProxyStyle>
 #include <QScreen>
 #include <QScrollBar>
 #include <QStyleOptionSlider>
+#include <QTimer>
 #include <QWidget>
+#include <QWindow>
 
 class EditorScrollStyle : public QProxyStyle {
 public:
@@ -34,6 +42,7 @@ public:
     void setHInset(int px) { m_inset = qMax(0, px); }   // the horizontal bar starts right of the gutter
     void setThicknessDivisors(int v, int h) { m_vThickDivisor = qBound(60, v, 1080); m_hThickDivisor = qBound(60, h, 1080); }
     void setLengthDivisors(int hMax, int vMin) { m_hMaxLengthDivisor = qBound(4, hMax, 192); m_vMinLengthDivisor = qBound(4, vMin, 192); }
+    void setVerticalDivisors(int thick, int minLen) { m_vThickDivisor = qBound(60, thick, 1080); m_vMinLengthDivisor = qBound(4, minLen, 192); }
 
     int pixelMetric(PixelMetric m, const QStyleOption *opt, const QWidget *w) const override
     {
@@ -129,3 +138,213 @@ private:
     int m_vThickDivisor = kVThickDivisor, m_hThickDivisor = kHThickDivisor;
     int m_hMaxLengthDivisor = kHMaxLengthDivisor, m_vMinLengthDivisor = kVMinLengthDivisor;
 };
+
+// Give a dialog's vertical scrollbar the editor tab's look and settings: same style, theme colours,
+// and the two vertical Preferences divisors (thickness + minimum length). The style is created once
+// per dialog and lives as its child; later calls only refresh colours/divisors and repaint. The
+// stylesheet must go: it would override the style's extent and handle rect (the dead outer columns).
+inline void applyVerticalScrollStyle(QWidget *owner, QScrollBar *bar, const QColor &track,
+                                     const QColor &handle, const QColor &hot,
+                                     int thicknessDivisor, int minLengthDivisor)
+{
+    if (!owner || !bar) return;
+    EditorScrollStyle *st = nullptr;   // no Q_OBJECT in EditorScrollStyle, so dynamic_cast, not findChild<T>()
+    for (QObject *child : owner->children())
+        if ((st = dynamic_cast<EditorScrollStyle *>(child))) break;
+    const bool fresh = !st;
+    if (fresh) st = new EditorScrollStyle(nullptr);
+    st->setColors(track, handle, hot);
+    st->setVerticalDivisors(thicknessDivisor, minLengthDivisor);
+    if (fresh) st->setParent(owner);
+    bar->setStyleSheet(QString());
+    if (bar->style() != st) bar->setStyle(st);
+    bar->setMouseTracking(true);
+    bar->setCursor(Qt::ArrowCursor);
+    bar->updateGeometry();
+    bar->update();
+    if (auto *area = qobject_cast<QAbstractScrollArea *>(bar->parentWidget()))
+        area->updateGeometry();   // thickness may have changed: let the scroll area re-lay-out the bar
+}
+
+// The editor's edge grab, vertical only, for dialog bars (see MainWindow::eventFilter for the full
+// story): the stylesheet handle hit-rect misses the rightmost columns, and at a flush window edge
+// the pointer can be reported just outside the surface, so presses are judged by GEOMETRY on the
+// raw QWindow event instead of by which widget Qt delivered to. A left press anywhere on the bar
+// (whole width, plus 2 px beyond the outer edge when the bar is flush with the dialog edge) starts
+// a thumb drag we drive ourselves; hover is geometry-driven through the edgeHover property the
+// style paints from. Overshoot past either end pins the thumb there and resumes when the cursor
+// returns to the thumb's end, not where it stopped. One grab object per dialog, however many bars.
+class VerticalScrollEdgeGrab : public QObject {
+public:
+    explicit VerticalScrollEdgeGrab(QWidget *dialog) : QObject(dialog), m_dialog(dialog)
+    {
+        dialog->installEventFilter(this);   // Show/WinIdChange: windowHandle() exists by then
+    }
+    void setBars(const QList<QScrollBar *> &bars)
+    {
+        m_bars.clear();
+        for (QScrollBar *bar : bars) {
+            if (!bar) continue;
+            m_bars.append(bar);
+            bar->setMouseTracking(true);
+            bar->setCursor(Qt::ArrowCursor);
+        }
+        installOnWindow();
+    }
+
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (o == m_dialog) {
+            if (e->type() == QEvent::Show || e->type() == QEvent::WinIdChange) installOnWindow();
+            // A resize/retile under a stationary pointer may deliver no move: re-check hover after it.
+            if (e->type() == QEvent::Resize || e->type() == QEvent::WindowActivate)
+                QTimer::singleShot(0, this, [this] { if (m_dialog->isActiveWindow()) updateHover(QCursor::pos()); });
+            return false;
+        }
+        if (o != m_window.data()) return false;   // pointer work: the raw window event only
+        switch (e->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick: {
+            const auto *me = static_cast<QMouseEvent *>(e);
+            if (me->button() != Qt::LeftButton) break;
+            updateHover(me->globalPosition());
+            for (const QPointer<QScrollBar> &bar : m_bars) {
+                if (!bar || !bar->isVisible()) continue;
+                const QPoint p = inBar(bar.data(), me->globalPosition());
+                if (overBar(bar.data(), p)) { startDrag(bar.data(), p.y()); return true; }
+            }
+            break;
+        }
+        case QEvent::MouseMove: {
+            const auto *me = static_cast<QMouseEvent *>(e);
+            updateHover(me->globalPosition());
+            if (!m_dragBar) break;
+            if (!(me->buttons() & Qt::LeftButton)) { endDrag(); break; }   // release missed outside
+            // Event position, not QCursor::pos(): the latter is clamped/stale at the surface boundary.
+            drive(m_dragBar.data(), inBar(m_dragBar.data(), me->globalPosition()).y());
+            return true;
+        }
+        case QEvent::MouseButtonRelease: {
+            if (!m_dragBar) break;
+            endDrag();
+            updateHover(static_cast<QMouseEvent *>(e)->globalPosition());
+            return true;
+        }
+        case QEvent::Enter:
+            updateHover(static_cast<QEnterEvent *>(e)->globalPosition());
+            break;
+        case QEvent::Leave:
+        case QEvent::WindowDeactivate:
+            for (const QPointer<QScrollBar> &bar : m_bars) setEdgeHover(bar.data(), false);
+            break;
+        default: break;
+        }
+        return false;
+    }
+
+private:
+    void installOnWindow()
+    {
+        QWindow *w = m_dialog ? m_dialog->windowHandle() : nullptr;
+        if (!w || w == m_window) return;
+        if (m_window) m_window->removeEventFilter(this);
+        m_window = w;
+        m_window->installEventFilter(this);
+    }
+    static void setEdgeHover(QScrollBar *bar, bool on)
+    {
+        if (!bar || bar->property("edgeHover").toBool() == on) return;
+        bar->setProperty("edgeHover", on);   // read by EditorScrollStyle when painting
+        bar->update();
+    }
+    static void geom(QScrollBar *bar, QRect &handle, QRect &groove)
+    {
+        QStyleOptionSlider opt;
+        opt.initFrom(bar);
+        opt.orientation = Qt::Vertical;
+        opt.minimum = bar->minimum();
+        opt.maximum = bar->maximum();
+        opt.sliderPosition = bar->sliderPosition();
+        opt.sliderValue = bar->value();
+        opt.singleStep = bar->singleStep();
+        opt.pageStep = bar->pageStep();
+        opt.upsideDown = bar->invertedAppearance();
+        opt.rect = bar->rect();
+        handle = bar->style()->subControlRect(QStyle::CC_ScrollBar, &opt, QStyle::SC_ScrollBarSlider, bar);
+        groove = bar->style()->subControlRect(QStyle::CC_ScrollBar, &opt, QStyle::SC_ScrollBarGroove, bar);
+        if (groove.isEmpty()) groove = bar->rect();
+    }
+    static QPoint inBar(QScrollBar *bar, const QPointF &gp)   // global -> bar-local
+    {
+        const QPoint org = bar->mapToGlobal(QPoint(0, 0));
+        return QPoint(int(gp.x() - org.x()), int(gp.y() - org.y()));
+    }
+    bool overBar(QScrollBar *bar, const QPoint &p) const
+    {
+        // 2 px beyond the outer edge only when that edge is the dialog's edge (pointer reported just
+        // outside the surface there); an internal bar (places list, next to the splitter) gets none,
+        // so it cannot steal the splitter's clicks.
+        const int rightInDialog = bar->mapTo(m_dialog, QPoint(bar->width(), 0)).x();
+        const int beyond = (m_dialog->width() - rightInDialog <= 2) ? 2 : 0;
+        return p.x() >= 0 && p.x() < bar->width() + beyond && p.y() >= 0 && p.y() < bar->height();
+    }
+    void updateHover(const QPointF &gp)
+    {
+        for (const QPointer<QScrollBar> &bar : m_bars) {
+            if (!bar) continue;
+            bool hover = bar == m_dragBar;
+            if (!hover && bar->isVisible()) {
+                const QPoint p = inBar(bar.data(), gp);
+                if (overBar(bar.data(), p)) {
+                    QRect h, g; geom(bar.data(), h, g);
+                    hover = p.y() >= h.top() && p.y() < h.top() + h.height();
+                }
+            }
+            setEdgeHover(bar.data(), hover);
+        }
+    }
+    void startDrag(QScrollBar *bar, int pos)
+    {
+        QRect h, g; geom(bar, h, g);
+        const bool onHandle = pos >= h.top() && pos < h.top() + h.height();
+        m_dragOffset = onHandle ? pos - h.top() : h.height() / 2;   // on the thumb: no jump; elsewhere: centre it
+        m_dragBar = bar;
+        setEdgeHover(bar, true);
+        bar->setSliderDown(true);
+        drive(bar, pos);
+    }
+    void drive(QScrollBar *bar, int pos)
+    {
+        QRect h, g; geom(bar, h, g);
+        const int span = qMax(1, g.height() - h.height());
+        const int v = pos - m_dragOffset - g.top();
+        const int clamped = pos < g.top() ? 0
+                          : pos > g.bottom() ? span
+                          : qBound(0, v, span);
+        m_dragOffset += v - clamped;   // pin past the thumb's end; resume when the cursor returns to it
+        bar->setValue(QStyle::sliderValueFromPosition(bar->minimum(), bar->maximum(),
+                                                      clamped, span, bar->invertedAppearance()));
+    }
+    void endDrag()
+    {
+        if (m_dragBar) m_dragBar->setSliderDown(false);
+        m_dragBar = nullptr;
+    }
+    QWidget *m_dialog;
+    QPointer<QWindow> m_window;
+    QList<QPointer<QScrollBar>> m_bars;
+    QPointer<QScrollBar> m_dragBar;
+    int m_dragOffset = 0;   // mouse y minus handle top at press
+};
+
+// One VerticalScrollEdgeGrab per dialog, created on first use, bars refreshed on later calls.
+inline void installVerticalScrollEdgeGrab(QWidget *owner, const QList<QScrollBar *> &bars)
+{
+    if (!owner) return;
+    VerticalScrollEdgeGrab *grab = nullptr;
+    for (QObject *child : owner->children())
+        if ((grab = dynamic_cast<VerticalScrollEdgeGrab *>(child))) break;
+    if (!grab) grab = new VerticalScrollEdgeGrab(owner);
+    grab->setBars(bars);
+}
