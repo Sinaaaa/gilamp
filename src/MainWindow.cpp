@@ -973,7 +973,10 @@ static void positionResultsClose(QSplitter *split, SearchResultsPanel *results)
     if (results->isHidden()) return;
     QScrollBar *bar = results->verticalScrollBar();
     if (bar && bar->isVisible() && bar->width() > 4 && bar->width() < 80)
-        close->setFixedSize(qMax(2, bar->width() - 2), 16);   // painted handle = track - 2 px gap
+    {
+        const int thick = qMax(2, bar->width() - 2);   // painted handle = track - 2 px gap
+        close->setFixedSize(thick, thick + 2);
+    }
     close->move(split->x() + split->width() - close->width(), split->y() + handle->y());
     close->raise();
 }

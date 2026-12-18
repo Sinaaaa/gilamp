@@ -109,7 +109,8 @@ private:
 // off centre at small sizes, and it clips unevenly once it outgrows the button. Strokes are
 // centred geometrically. The button overlays the splitter strip (see detachCloseButton),
 // top on the strip top, width matching the painted thickness of the results vertical
-// scroll handle so its hover column lines up over that handle, height 16. The cross
+// scroll handle so its hover column lines up over that handle, height thickness + 2 so
+// the hover background has 2 px above and below the cross. The cross
 // scales to the width, cap top landing on the pill top, strip top + 2.
 // Hover/press background is the menu-title highlight, colours from setChromeStyle().
 class PanelCloseButton : public QAbstractButton {
@@ -153,8 +154,7 @@ public:
         m_title = new QLabel(this);
         m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // long titles never widen the window
         m_close = new PanelCloseButton(this);
-        m_close->setFixedSize(16, 16);
-        m_close->setToolTip(tr("Close search results"));
+        m_close->setFixedSize(8, 10);   // exact size set in setScrollStyle, no tooltip
         m_list = new QListWidget(this);
         m_list->setFrameShape(QFrame::NoFrame);
         m_list->setUniformItemSizes(true);
@@ -189,11 +189,11 @@ public:
         applyVerticalScrollStyle(this, m_list->verticalScrollBar(), track, handle, hot,
                                  vThicknessDivisor, vMinLengthDivisor);
         // Close button width = painted vertical handle thickness, same formula as the style,
-        // so its hover column lines up over the handle below. Height stays 16.
+        // so its hover column lines up over the handle below. Height +2: equal hover margins.
         const QScreen *s = screen() ? screen() : QGuiApplication::primaryScreen();
         const int thick = s ? qMax(2, qRound(qreal(s->geometry().width())
                                              / qBound(60, vThicknessDivisor, 1080))) : 8;
-        m_close->setFixedSize(thick, 16);
+        m_close->setFixedSize(thick, thick + 2);
         if (QWidget *par = m_close->parentWidget(); par && m_close->isVisible())
             m_close->move(par->width() - thick, m_close->y());
     }
