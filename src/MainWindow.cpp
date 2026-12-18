@@ -772,7 +772,7 @@ void MainWindow::applyStyles()
     applyEditorScrollStyle(m_ed, m_theme, m_hInset, m_cfg);
     if (m_results) m_results->setScrollStyle(sbCss, m_theme.editorBackground, m_theme.mid,
                                              m_theme.midlight, m_cfg.vScrollThicknessDivisor,
-                                             m_cfg.vScrollMinLengthDivisor);
+                                             2 * m_cfg.vScrollMinLengthDivisor);   // tiny bar: half the minimum tab length
     if (m_fileDlg) m_fileDlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.base), m_theme.base,
                                              m_theme.mid, m_theme.midlight,
                                              m_cfg.vScrollThicknessDivisor, m_cfg.vScrollMinLengthDivisor);
@@ -1679,7 +1679,7 @@ void MainWindow::ensureResults()
     applySearchFont();
     m_results->setScrollStyle(scrollbarCss(m_theme), m_theme.editorBackground, m_theme.mid,
                               m_theme.midlight, m_cfg.vScrollThicknessDivisor,
-                              m_cfg.vScrollMinLengthDivisor);
+                              2 * m_cfg.vScrollMinLengthDivisor);   // tiny bar: half the minimum tab length
     installScrollEdgeGrab();   // panel is created lazily, after applyStyles last ran
 }
 
