@@ -15,7 +15,8 @@ class QTreeView;
 // GiLamp's own file picker (Open and Save As). Deliberately light:
 //  - no icons / MIME lookups (that is what makes QFileDialog's first open slow)
 //  - hidden files always shown
-//  - places are only: Home + mounted drives (/, /media, /run/media, /mnt)
+//  - places are only: Home, .config / Downloads / Documents when they exist,
+//    + mounted drives (/, /media, /run/media, /mnt)
 //  - colours come from the application palette, i.e. the active theme
 // Non-modal, heap-allocated, deletes itself on close. picked() fires once on success;
 // cancelling just emits QDialog::rejected().

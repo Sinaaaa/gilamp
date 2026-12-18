@@ -190,6 +190,14 @@ void FilePicker::fillPlaces()
         it->setToolTip(path);
     };
     add(tr("Home"), QDir::homePath());
+    // The usual home subfolders, only the ones that are actually there.
+    for (const char *name : { ".config", "Downloads", "Documents" }) {
+        const QString path = QDir::homePath() + QLatin1Char('/') + QLatin1String(name);
+        const QFileInfo fi(path);
+        if (!fi.isDir()) continue;   // missing, or a plain file: no place for it
+        const QString canon = fi.canonicalFilePath();
+        add(QString::fromLatin1(name), canon.isEmpty() ? path : canon);
+    }
 
     // Mounted drives straight from /proc/self/mounts: no statvfs, so a dead network mount
     // can never stall the dialog the way QStorageInfo::mountedVolumes() could.
