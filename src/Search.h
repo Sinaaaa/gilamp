@@ -1,5 +1,6 @@
 #pragma once
 #include <QCheckBox>
+#include <QColor>
 #include <QDialog>
 #include <QFont>
 #include <QGridLayout>
@@ -12,6 +13,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QVector>
+#include "ScrollStyle.h"
 
 struct SearchOptions {
     QString text;
@@ -139,7 +141,16 @@ public:
     }
     // No minimum height: the splitter handle can squeeze the bar down to a sliver.
     QSize minimumSizeHint() const override { return QSize(0, 0); }
-    void setScrollStyle(const QString &css) { m_list->verticalScrollBar()->setStyleSheet(css); m_list->horizontalScrollBar()->setStyleSheet(css); }
+    QScrollBar *verticalScrollBar() const { return m_list->verticalScrollBar(); }
+    // Vertical bar: editor style, theme colours, vertical thickness/min-length divisors from
+    // Preferences. Horizontal bar keeps the slim CSS.
+    void setScrollStyle(const QString &css, const QColor &track, const QColor &handle,
+                        const QColor &hot, int vThicknessDivisor, int vMinLengthDivisor)
+    {
+        m_list->horizontalScrollBar()->setStyleSheet(css);
+        applyVerticalScrollStyle(this, m_list->verticalScrollBar(), track, handle, hot,
+                                 vThicknessDivisor, vMinLengthDivisor);
+    }
     void setResultFont(const QFont &f) { m_title->setFont(f); m_list->setFont(f); }
     void setResults(const QString &query, const QVector<SearchHit> &hits, bool truncated, bool badRegex,
                     const QString &note = QString())   // note: e.g. " (in selection)" appended to the title

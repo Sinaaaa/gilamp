@@ -129,6 +129,8 @@ private:
     int    m_vScrollDragOffset = 0;    // mouse y minus handle top at press
     bool   m_hScrollDragging = false;  // same, horizontal bar / bottom edge
     int    m_hScrollDragOffset = 0;    // mouse x minus handle left at press
+    bool   m_rScrollDragging = false;  // same, Ctrl+B results list vertical bar
+    int    m_rScrollDragOffset = 0;    // mouse y minus handle top at press
     bool   m_scrollCursorOverride = false; // true while our arrow override cursor is on the stack
     QSplitter *m_split = nullptr;
     SearchDialog *m_findDlg = nullptr;
