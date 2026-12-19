@@ -9,20 +9,33 @@ static QColor C(const char *h) { return QColor(QString::fromLatin1(h)); }
 // and primitive types take there. Where upstream has no distinct association for a slot,
 // the Noctis association is the fallback (class/support = Link italic, ALL_CAPS =
 // Attribute italic, declaration = Tag, primitive type = Type italic).
-// applyCtx sets colour and font style from the same category; callers override the
-// *Fs fields where upstream splits them (noted at the call site).
+// applyCtx sets colour from the audited category. Font style: property, function
+// and declaration take that category's style, but the five kinds Noctis italicizes
+// (class, ALL_CAPS, this/self, support, primitive type) must actually come out
+// italic. Borrowing the colour category's style is not enough: in Nord, Bluloco,
+// Cobalt2, Tokyo Night and Gruvbox every non-comment category is upright, so the
+// fallback borrowed the colour and silently dropped the italic. Where the donor
+// category is upright, borrow Comment's italic instead (Doc's, in the few themes
+// whose comments are upright too; that also makes Python docstrings italic there).
+// Callers may still override the *Fs fields where upstream splits them.
 static void applyCtx(Theme &t, Languages::Cat cls, Languages::Cat prop, Languages::Cat fn,
                      Languages::Cat cnst, Languages::Cat decl, Languages::Cat ths,
                      Languages::Cat sup, Languages::Cat typ)
 {
-    t.ctxClass = cls;       t.ctxClassFs = cls;
+    auto italicDonor = [&t](Languages::Cat c) {
+        if (t.fontStyle[c] & Languages::FsItalic) return c;
+        if (t.fontStyle[Languages::Comment] & Languages::FsItalic) return Languages::Comment;
+        t.fontStyle[Languages::Doc] = Languages::FsItalic;
+        return Languages::Doc;
+    };
+    t.ctxClass = cls;       t.ctxClassFs = italicDonor(cls);
     t.ctxProperty = prop;   t.ctxPropertyFs = prop;
     t.ctxFunction = fn;     t.ctxFunctionFs = fn;
-    t.ctxConstant = cnst;   t.ctxConstantFs = cnst;
+    t.ctxConstant = cnst;   t.ctxConstantFs = italicDonor(cnst);
     t.ctxDecl = decl;       t.ctxDeclFs = decl;
-    t.ctxThis = ths;        t.ctxThisFs = ths;
-    t.ctxSupport = sup;     t.ctxSupportFs = sup;
-    t.ctxType = typ;        t.ctxTypeFs = typ;
+    t.ctxThis = ths;        t.ctxThisFs = italicDonor(ths);
+    t.ctxSupport = sup;     t.ctxSupportFs = italicDonor(sup);
+    t.ctxType = typ;        t.ctxTypeFs = italicDonor(typ);
 }
 
 // ---- Tokyo Night, colour-for-colour from the official VS Code theme ----
@@ -676,8 +689,7 @@ Theme fromSpec(const Spec &s)
         else if (t.name == QLatin1String("One Dark Pro")) {
             // class yellow, semantic property red, support.variable yellow, this yellow italic
             applyCtx(t, Type, Tag, Function, Constant, Keyword, This, This, Keyword);
-            t.ctxSupportFs = Default;
-            t.fontStyle[This] = FsItalic;
+            t.fontStyle[This] = FsItalic;   // lexer This style too, not just contextual
         } else if (t.name == QLatin1String("Bluloco Dark"))
             // entity.name.class pink; support not distinct -> Noctis fallback Link
             applyCtx(t, Type, Property, Function, Constant, Keyword, This, Link, Type);

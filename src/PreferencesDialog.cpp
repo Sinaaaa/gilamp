@@ -3,7 +3,10 @@
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QApplication>
+#include <QCoreApplication>
+#include <QLayout>
 #include <QScreen>
+#include <QTimer>
 #include <QDialogButtonBox>
 #include <QPushButton>
 #include <QWheelEvent>
@@ -13,6 +16,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStyle>
+#include <QStyleOptionComboBox>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QVBoxLayout>
@@ -23,26 +27,49 @@ namespace {
 // reached with the up/down arrows at the list ends, the wheel, or the keyboard.
 constexpr int kThemeRows = 12;
 
+// Qt's internal up/down arrow strips of a popup-style combo list (direct children of the popup).
+QList<QWidget *> arrowStrips(QWidget *pop)
+{
+    QList<QWidget *> out;
+    for (QWidget *w : pop->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+        if (QLatin1String(w->metaObject()->className()) == QLatin1String("QComboBoxPrivateScroller")) out.append(w);
+    return out;
+}
+
 class ThemeComboBox : public QComboBox {
 public:
     using QComboBox::QComboBox;
+
+    // The popup list gets the same scroll tab as the dialog's own vertical bar: EditorScrollStyle
+    // look, the two vertical Preferences divisors (thickness, min length) and the WLR edge-click
+    // fix (VerticalScrollEdgeGrab). Called from PreferencesDialog::setScrollStyle, i.e. on open and
+    // on every Apply/OK, so the divisors always match what the dialog bar uses.
+    void setPopupScrollStyle(const QColor &handle, const QColor &hot, int thickDivisor, int minLenDivisor)
+    {
+        m_handle = handle; m_hot = hot; m_thick = thickDivisor; m_minLen = minLenDivisor;
+        m_styled = true;
+    }
+
     void showPopup() override
     {
         QComboBox::showPopup();
+        applyPopupScroll();
         if (count() <= kThemeRows) return;
         QAbstractItemView *v = view();
         QWidget *pop = v->window();                       // the popup container
         const int rowH = v->sizeHintForRow(0);
         if (rowH <= 0) return;
         // Fusion-style popups reserve a strip for up/down scroll arrows; leave room for both so a
-        // full kThemeRows rows are always visible. Frame = whatever is not list and not arrows.
-        int arrowH = 0, shownArrowH = 0;
-        for (QWidget *w : pop->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
-            if (QLatin1String(w->metaObject()->className()) != QLatin1String("QComboBoxPrivateScroller")) continue;
+        // full kThemeRows rows are always visible. Frame = whatever is neither list nor arrows.
+        // applyPopupScroll() makes the strips keep their space while hidden, so count a strip
+        // whenever it is visible OR retained (activate() first so the measurement is current).
+        if (pop->layout()) pop->layout()->activate();
+        int arrowH = 0, reservedH = 0;
+        for (QWidget *w : arrowStrips(pop)) {
             arrowH = qMax(arrowH, w->sizeHint().height());
-            if (w->isVisible()) shownArrowH += w->height();
+            if (w->isVisible() || w->sizePolicy().retainSizeWhenHidden()) reservedH += w->sizeHint().height();
         }
-        const int frame = pop->height() - v->viewport()->height() - shownArrowH;
+        const int frame = pop->height() - v->viewport()->height() - reservedH;
         const int h = kThemeRows * rowH + frame + 2 * arrowH;
         if (pop->height() <= h) return;                   // already short enough (list-style combos)
         const QRect avail = (screen() ? screen() : QGuiApplication::primaryScreen())->availableGeometry();
@@ -52,6 +79,43 @@ public:
         pop->setGeometry(QRect(tl, QSize(pop->width(), h)));
         v->scrollTo(model()->index(currentIndex(), modelColumn()), QAbstractItemView::PositionAtCenter);
     }
+
+private:
+    void applyPopupScroll()
+    {
+        if (!m_styled) return;
+        QAbstractItemView *v = view();
+        QWidget *pop = v->window();                       // popup container = its own top-level window
+        QScrollBar *bar = v->verticalScrollBar();
+        // Popup-style combos (Fusion) hide the bar and use arrow strips; show the tab as well.
+        v->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        v->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        // The track must equal what is painted behind the rows, or it shows as a stripe. List-style
+        // combos paint rows with Base. Popup-style ones (Fusion) fill each row in Qt's
+        // QComboMenuDelegate with option.palette.resolve(QApplication::palette("QMenu")).window(),
+        // which is NOT Base, so use that same expression.
+        QStyleOptionComboBox opt; initStyleOption(&opt);
+        const bool panelStyle = style()->styleHint(QStyle::SH_ComboBox_Popup, &opt, this);
+        const QColor track = panelStyle ? v->palette().resolve(QApplication::palette("QMenu")).color(QPalette::Window)
+                                        : v->palette().color(QPalette::Base);
+        applyVerticalScrollStyle(pop, bar, track, m_handle, m_hot, m_thick, m_minLen);
+        // New divisors change the bar's width. StyleChange is the event that makes QAbstractScrollArea
+        // re-lay-out its bar (LayoutRequest does not), but only once the popup is fully shown, so defer it.
+        QTimer::singleShot(0, v, [v] { QEvent relayout(QEvent::StyleChange); QCoreApplication::sendEvent(v, &relayout); });
+        installVerticalScrollEdgeGrab(pop, { bar });      // WLR: press the outermost pixel columns too
+        // The arrow strips show/hide as the list scrolls. Left alone, every toggle resizes the list and
+        // moves the bar by the strip's height, so a tab dragged to either end flips between two values
+        // on every pixel of mouse movement ("kicks" you one item away from the first/last row). Hidden
+        // strips keep their space instead, so the bar never moves.
+        for (QWidget *w : arrowStrips(pop)) {
+            QSizePolicy sp = w->sizePolicy();
+            sp.setRetainSizeWhenHidden(true);
+            w->setSizePolicy(sp);
+        }
+    }
+    QColor m_handle, m_hot;
+    int m_thick = EditorScrollStyle::kVThickDivisor, m_minLen = EditorScrollStyle::kVMinLengthDivisor;
+    bool m_styled = false;
 };
 } // namespace
 
@@ -176,6 +240,8 @@ void PreferencesDialog::setScrollStyle(const QColor &track, const QColor &handle
     QScrollBar *bar = s->verticalScrollBar();   // horizontal bar is always off
     applyVerticalScrollStyle(this, bar, track, handle, hot, vThicknessDivisor, vMinLengthDivisor);
     installVerticalScrollEdgeGrab(this, { bar });
+    // The theme list's popup scroll tab follows the same colours and vertical divisors.
+    if (auto *tc = dynamic_cast<ThemeComboBox *>(m_theme)) tc->setPopupScrollStyle(handle, hot, vThicknessDivisor, vMinLengthDivisor);
     // Reserve the bar's real thickness, not the default style extent used at construction.
     setMinimumWidth(m_contentWidth + bar->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, bar) + 12);
 }
