@@ -16,6 +16,7 @@ public:
     // Vertical bar: editor style, theme colours, vertical thickness/min-length divisors.
     void setScrollStyle(const QColor &track, const QColor &handle, const QColor &hot,
                         int vThicknessDivisor, int vMinLengthDivisor);
+    void setHeadingColor(const QColor &c);   // section titles (Theme:, Text, Gutter, ...) take the theme's accent
 signals:
     void applyRequested();   // Apply button: same work as OK, dialog stays open
 protected:
@@ -29,6 +30,7 @@ private:
     QComboBox *m_theme;
     QCheckBox *m_hotSwap;
     QSpinBox *m_rbSpeed; QDoubleSpinBox *m_rbMult;
+    QList<class QLabel *> m_headings;
     int m_contentWidth = 0;   // settings content width, for the minimum-width calculation
     QSpinBox *m_vThickDivisor; QSpinBox *m_hThickDivisor;
     QSpinBox *m_hMaxLengthDivisor; QSpinBox *m_vMinLengthDivisor;

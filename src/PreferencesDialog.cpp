@@ -182,12 +182,13 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     auto *content = new QWidget;
     auto *lay = new QVBoxLayout(content);
-    lay->addWidget(new QLabel(tr("Theme:"))); lay->addLayout(themeForm); lay->addWidget(m_hotSwap);
-    lay->addWidget(new QLabel(tr("Text (opened file):"))); lay->addLayout(textForm);
-    lay->addWidget(new QLabel(tr("Gutter (line numbers, fold boxes):"))); lay->addLayout(gutterForm);
-    lay->addWidget(new QLabel(tr("Menu (top bar):"))); lay->addLayout(menuForm);
-    lay->addWidget(new QLabel(tr("Search bar (results):"))); lay->addLayout(searchForm);
-    lay->addWidget(new QLabel(tr("Scrolling:"))); lay->addLayout(scrollForm);
+    const auto heading = [this, lay](const QString &t) { auto *l = new QLabel(t); m_headings.append(l); lay->addWidget(l); };
+    heading(tr("Theme:")); lay->addLayout(themeForm); lay->addWidget(m_hotSwap);
+    heading(tr("Text (opened file):")); lay->addLayout(textForm);
+    heading(tr("Gutter (line numbers, fold boxes):")); lay->addLayout(gutterForm);
+    heading(tr("Menu (top bar):")); lay->addLayout(menuForm);
+    heading(tr("Search bar (results):")); lay->addLayout(searchForm);
+    heading(tr("Scrolling:")); lay->addLayout(scrollForm);
     // All the settings live in a scroll area capped to roughly the old dialog height, so more
     // sections can be added without growing the window; OK/Cancel stay pinned underneath.
     auto *scroll = new QScrollArea(this);
@@ -244,4 +245,13 @@ void PreferencesDialog::setScrollStyle(const QColor &track, const QColor &handle
     if (auto *tc = dynamic_cast<ThemeComboBox *>(m_theme)) tc->setPopupScrollStyle(handle, hot, vThicknessDivisor, vMinLengthDivisor);
     // Reserve the bar's real thickness, not the default style extent used at construction.
     setMinimumWidth(m_contentWidth + bar->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, bar) + 12);
+}
+
+void PreferencesDialog::setHeadingColor(const QColor &c)
+{
+    for (QLabel *l : m_headings) {
+        QPalette pal = l->palette();
+        pal.setColor(QPalette::WindowText, c);
+        l->setPalette(pal);
+    }
 }

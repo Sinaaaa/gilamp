@@ -2186,6 +2186,7 @@ void MainWindow::preferences()
     auto *dlg = new PreferencesDialog(m_cfg, this);
     dlg->setScrollStyle(m_theme.window, m_theme.mid, m_theme.midlight,   // track = dialog background
                         m_cfg.vScrollThicknessDivisor, m_cfg.vScrollMinLengthDivisor);
+    dlg->setHeadingColor(m_theme.headingAccent());
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowModality(Qt::NonModal);
     auto applyPrefs = [this, dlg]{
@@ -2193,6 +2194,7 @@ void MainWindow::preferences()
         m_cfg.save();
         applyTheme();
         applyStyles();
+        dlg->setHeadingColor(m_theme.headingAccent());
         dlg->setScrollStyle(m_theme.window, m_theme.mid, m_theme.midlight,
                             m_cfg.vScrollThicknessDivisor, m_cfg.vScrollMinLengthDivisor);
         applyMenuFont();

@@ -30,6 +30,25 @@ struct Theme {
                       qRound(editorBackground.blue()  + (alternateBase.blue()  - editorBackground.blue())  * k));
     }
     // Syntax, indexed by Languages::Cat
+    // Section-title accent (Preferences): the theme's own orange. Picks, among the syntax colours, the
+    // most saturated one whose hue lies within 40 degrees of orange (30); themes with no orange at all
+    // (e.g. a purple Number) fall back to the Constant colour. Call after hotSwapGreenPurple().
+    QColor headingAccent() const
+    {
+        QColor best = syntax[Languages::Constant];
+        double bestScore = -1;
+        for (int i = 0; i < Languages::CatCount; ++i) {
+            if (i == Languages::Comment || i == Languages::Default) continue;
+            const QColor c = syntax[i];
+            const double h = c.hslHueF() * 360.0, sat = c.hslSaturationF();
+            if (h < 0 || sat < 0.35) continue;
+            const double dist = qAbs(h - 30.0);
+            if (dist > 40.0) continue;
+            const double score = sat * (1.0 - dist / 40.0);
+            if (score > bestScore) { bestScore = score; best = c; }
+        }
+        return best;
+    }
     QColor syntax[Languages::CatCount];
     // Font style per category: Languages::FsBold | Languages::FsItalic
     int fontStyle[Languages::CatCount] = {};
