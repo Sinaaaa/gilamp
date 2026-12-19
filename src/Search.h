@@ -254,7 +254,11 @@ public:
     {
         int rowH = m_list->count() ? m_list->sizeHintForRow(0) : 0;
         if (rowH <= 0) rowH = m_list->fontMetrics().height() + 2;
-        const int headH = qMax(m_title->sizeHint().height(), m_title->fontMetrics().height())
+        // No title before the first search: count no title line, otherwise
+        // the placeholder panel gets a blank line above its one row.
+        const int titleH = (m_titleHasQuery || !m_plainTitle.isEmpty())
+            ? qMax(m_title->sizeHint().height(), m_title->fontMetrics().height()) : 0;
+        const int headH = titleH
                         + m_head->contentsMargins().top() + m_head->contentsMargins().bottom();
         const int rows = m_list->count();
         const int fit = headH + rows * rowH + 2 * m_list->frameWidth();
@@ -353,6 +357,9 @@ private:
     // query and tail are escaped, so a query containing < or & shows literally.
     void renderTitle()
     {
+        // Hidden while there is no title, so the layout reserves no blank
+        // line above the "No search results yet." placeholder row.
+        m_title->setVisible(m_titleHasQuery || !m_plainTitle.isEmpty());
         if (!m_titleHasQuery) {
             m_title->setText(m_plainTitle.toHtmlEscaped());
             return;
