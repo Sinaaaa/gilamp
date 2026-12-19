@@ -131,7 +131,7 @@ protected:
         const bool hot = underMouse() || isDown();
         if (hot) p.fillRect(rect(), m_highlight);
         const qreal extent = qMax(3.0, width() - 2.0);   // cap to cap, 1 px side margins
-        const qreal stroke = qMax(1.1, extent * 0.145);
+        const qreal stroke = qMax(1.5, extent * 0.20);   // thicker strokes; r below keeps the same outer extent
         const qreal r = (extent - stroke) / 2.0;
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(QPen(hot ? m_highlightedText : m_accent, stroke, Qt::SolidLine, Qt::RoundCap));
