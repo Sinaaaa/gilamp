@@ -818,6 +818,7 @@ static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteA
     if (tok.role == 1) {   // keyword token
         if (ctxInList(w, "this super self Self")) return CtxThis;
         if (mode == CtxPython && ctxInList(w, "True False None")) return CtxConstant;
+        if (mode == CtxLua && ctxInList(w, "nil true false")) return CtxConstant;
         if (mode == CtxRuby && ctxInList(w, "nil true false")) return CtxConstant;
         if (mode == CtxPerl && w == "undef") return CtxConstant;
         if (mode == CtxPerl && ctxInList(w, "print say open close chomp chop split join push pop shift unshift "
@@ -863,6 +864,8 @@ static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteA
         if (w == "this") return CtxThis;
         return ctxAllCaps(w) ? CtxConstant : -1;
     }
+    if (mode == CtxLua && w == "self")
+        return CtxThis;   // fit = function(self, ...), like python self/cls
     if (mode == CtxRuby && ctxInList(w, "puts print p require require_relative attr_accessor attr_reader attr_writer "
                                         "include extend prepend lambda proc loop raise frozen"))
         return CtxFunction;   // ruby lexer has no builtin word list, these are plain identifiers
@@ -891,6 +894,22 @@ static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteA
         return CtxDecl;
     if (ctxAllCaps(w) && tok.nextChar != '(')
         return CtxConstant;
+    if (mode == CtxLua && tok.nextChar == '=' && i + 1 < toks.size() && toks[i + 1].text == "function")
+        return CtxFunction;   // fit = function(...) method, local foo = function(...)
+    if ((mode == CtxPython || mode == CtxLua) && tok.nextChar == '=' && tok.prevChar == ',' && !tok.lineStart) {
+        // Declaration/assignment list, not a table key or kwarg:
+        // local active_color, inactive_color = ... / a, b = ...
+        int lineStartPos = tok.relStart;
+        while (lineStartPos > 0 && text[lineStartPos - 1] != '\n') --lineStartPos;
+        const std::string_view line(text.constData() + lineStartPos, size_t(tok.relStart - lineStartPos));
+        if (mode == CtxLua) {
+            const size_t localPos = line.find("local ");
+            if (localPos != std::string_view::npos && line.find('{', localPos) == std::string_view::npos)
+                return -1;
+        } else if (line.find('(') == std::string_view::npos && line.find('{') == std::string_view::npos) {
+            return -1;   // python a, b = ...; kwargs have a call paren on the line
+        }
+    }
     if ((mode == CtxPython || mode == CtxLua) && tok.nextChar == '='
             && (tok.prevChar == '(' || tok.prevChar == '{' || tok.prevChar == ',' || tok.prevChar == ';' || tok.lineStart))
         return CtxProperty;   // python kwarg / lua table key: name=value
@@ -899,6 +918,12 @@ static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteA
         return CtxClass;   // Person(...) / Some(...): class or variant constructor, not a plain call
     if (tok.prevArrow && ctxCapitalized(w) && (mode == CtxPython || mode == CtxRust))
         return CtxClass;   // trailing return type: def f() -> Person, fn f() -> Person
+    if (mode == CtxLua) {
+        int q = tok.relEnd;
+        while (q < text.size() && (text[q] == ' ' || text[q] == '\t')) ++q;
+        if (q < text.size() && (text[q] == '{' || text[q] == '"' || text[q] == '\''))
+            return CtxFunction;   // lua call without parens: wibox.widget { ... }, require "foo"
+    }
     if (tok.prevArrow || tok.prevChar == '.')
         return tok.nextChar == '(' ? CtxFunction : CtxProperty;
     if (tok.prevScope)
@@ -975,7 +1000,7 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
         mode = CtxPython; identStyles = {SCE_P_IDENTIFIER, SCE_P_CLASSNAME}; wordStyles = {SCE_P_WORD};
         builtinStyles = {SCE_P_WORD2}; operatorStyles = {SCE_P_OPERATOR};
     } else if (lexerIs("lua")) {
-        mode = CtxLua; identStyles = {SCE_LUA_IDENTIFIER}; wordStyles = {SCE_LUA_WORD}; operatorStyles = {SCE_LUA_OPERATOR};
+        mode = CtxLua; identStyles = {SCE_LUA_IDENTIFIER}; wordStyles = {SCE_LUA_WORD, SCE_LUA_WORD4}; operatorStyles = {SCE_LUA_OPERATOR};
     } else if (lexerIs("rust")) {
         mode = CtxRust; identStyles = {SCE_RUST_IDENTIFIER}; wordStyles = {SCE_RUST_WORD}; operatorStyles = {SCE_RUST_OPERATOR};
     } else if (lexerIs("ruby")) {
@@ -1081,6 +1106,7 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
                     tok.prevChar = s[p];
                 else if (inStyles(operatorStyles, int(sci(SCI_GETSTYLEAT, uintptr_t(start + p))))) {
                     tok.prevChar = s[p];
+                    if (s[p] == '.' && p > 0 && s[p - 1] == '.') tok.prevChar = '+';   // concat/range/spread .., not member access
                     tok.prevArrow = s[p] == '>' && p > 0 && s[p - 1] == '-';
                     tok.prevScope = s[p] == ':' && p > 0 && s[p - 1] == ':';
                 }
@@ -1092,6 +1118,7 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
                     tok.nextChar = s[q];
                 else if (inStyles(operatorStyles, int(sci(SCI_GETSTYLEAT, uintptr_t(start + q))))) {
                     tok.nextChar = s[q];
+                    if (s[q] == '.' && q + 1 < n && s[q + 1] == '.') tok.nextChar = '+';   // concat/range/spread .., not member access
                     tok.nextScope = s[q] == ':' && q + 1 < n && s[q + 1] == ':';
                 }
             }
