@@ -2538,6 +2538,13 @@ void MainWindow::applySearchFont()
     QFont f(m_cfg.searchFontFamily);
     f.setPointSize(m_cfg.searchFontSize);
     m_results->setResultFont(f);
+    // A new font size changes the row height: with the panel open, drop any manual drag and size it
+    // to its content again (capped at Max Height), or the last rows get cut off. Once now, once after
+    // the list has re-laid-out with the new font.
+    if (m_results->isVisible()) {
+        showResultsBar(m_cfg.searchHeightPct);
+        QTimer::singleShot(0, this, [this]{ if (m_results && m_results->isVisible()) showResultsBar(m_cfg.searchHeightPct); });
+    }
 }
 
 void MainWindow::toggleSearchPanel()
