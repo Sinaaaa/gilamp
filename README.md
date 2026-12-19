@@ -54,8 +54,7 @@ Arch Linux:
 **Editing**
 - Undo / Redo / Cut / Copy / Paste / Select All, plus Delete Word Before Cursor (Ctrl+K).
 - Toggle Line Commentation (Ctrl+E) and Comment / Uncomment in the right-click menu. It knows each language's comment
-  syntax (line comments or block comments) and tells you when commenting isn't possible.
-  (this works differently than in Geany & it's much more usable as a result, like I imagine this is what you would ever need :P)
+  syntax (line comments or block comments) and tells you when commenting isn't possible. (works differently from Geany's same option, this one is not an inversion, it's an actually useful toggle)
 - Per-language indentation: tab width, spaces or real tabs (real tabs for Makefile and Go), indentation guides.
 - Word wrap toggle in the View menu (on by default only for plain `.txt` files), indentation guides toggle.
 
@@ -68,15 +67,13 @@ Arch Linux:
 **Display**
 - Syntax highlighting through Lexilla for about 40 languages, folding where the lexer supports it (see Highlighting).
 - Gutter with line numbers and a fold strip, resizable and hideable by dragging its edge (see Margins).
-- Themes: Tokyo Night (Storm, Night, Light) and Catppuccin (4 flavours) built in; a theme file colours the whole window,
-  not just the code. Editable `.ini` theme files, slim theme-coloured scrollbars.
-- "Hot swap" option: recolours any theme's green to orange and purple to a faded pink.
+- Themes: The most popular vscode themes I don't hate are built in, basically. (it's not accurate & not everything is the same, but there are attractive options for everyone, including some light themes)
+- "Hot swap" option: recolours any theme's green to orange and purple to a faded pink. (I'm not a fan of green being used for the important stuff & this is prettier to me with a great many themes)
 - Rubberband auto-scroll when drag-selecting past the edge of the view, with configurable speed and a speed-up after
   3 seconds.
 
 **Preferences**
-- Fonts and sizes for the text, the gutter, the menus and the search results bar; menu text margins; default gutter
-  width; results bar height after a search and after a replace; rubberband speed and multiplier; theme and hot swap.
+- Fonts and sizes for the text, the gutter, the menus and the search results bar; menu text margins; results bar max height after a search; rubberband speed and multiplier; theme and hot swap.
 - The mouse wheel never changes a value by accident: it scrolls the dialog.
 
 ## Highlighting
