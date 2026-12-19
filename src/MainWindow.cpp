@@ -721,6 +721,31 @@ static void ctxCats(const Theme &theme, Languages::Cat cats[CtxKindCount], Langu
     cats[CtxType] = theme.ctxType;         fsCats[CtxType] = theme.ctxTypeFs;
 }
 
+// Lua fallback italics (Tokyo Night behaviour) for themes with no keyword
+// preference of their own: generic Lua keywords italic, local/function
+// upright via the contextual pass. Themes that already style Keyword
+// (Kanagawa/Tokyo italic, Noctis bold) keep their preference.
+static bool luaKeywordItalicFallback(const Theme &theme)
+{
+    return theme.fontStyle[Languages::Keyword] == 0;
+}
+// In Lua the Noctis fallback italics do not apply either: class names,
+// ALL_CAPS, this/self, support variables and primitive types take their
+// colour category's own font style. applyCtx marks a forced fallback by
+// borrowing Comment's (or Doc's) italic for an upright category; pin those
+// back to the category. Manual italic donors (Noctis Class/Attribute,
+// Rose Pine Type support, ...) are theme preferences and stay.
+static void luaCtxFs(const Theme &theme, Languages::Cat cats[CtxKindCount],
+                     Languages::Cat fsCats[CtxKindCount])
+{
+    for (int k : {CtxClass, CtxConstant, CtxThis, CtxSupport, CtxType}) {
+        if ((fsCats[k] == Languages::Comment || fsCats[k] == Languages::Doc)
+                && (theme.fontStyle[fsCats[k]] & Languages::FsItalic)
+                && !(theme.fontStyle[cats[k]] & Languages::FsItalic))
+            fsCats[k] = cats[k];
+    }
+}
+
 static bool ctxIsIdentStart(unsigned char c) { return std::isalpha(c) || c == '_' || c == '$' || c >= 0x80; }
 static bool ctxIsIdentChar(unsigned char c)  { return std::isalnum(c) || c == '_' || c == '$' || c >= 0x80; }
 static bool ctxInList(std::string_view w, const char *list)   // space-separated word list
@@ -1064,6 +1089,7 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
 
     Languages::Cat cats[CtxKindCount], fsCats[CtxKindCount];
     ctxCats(theme, cats, fsCats);
+    if (mode == CtxLua) luaCtxFs(theme, cats, fsCats);
     clearRange(start, end);   // old indicator paint, if any; custom styles were reset by SCI_COLOURISE above
 
     QByteArray text;
@@ -1189,7 +1215,10 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
         const int kind = ctxClassify(toks, i, text, mode, jsLike, classNames);
         if (kind < 0) continue;
         const Languages::Cat base = Languages::Cat(toks[i].baseCat);
-        if (cats[kind] == base && theme.fontStyle[fsCats[kind]] == theme.fontStyle[base])
+        const int baseFs = (mode == CtxLua && base == Languages::Keyword
+                            && luaKeywordItalicFallback(theme))
+                               ? Languages::FsItalic : theme.fontStyle[base];
+        if (cats[kind] == base && theme.fontStyle[fsCats[kind]] == baseFs)
             continue;   // already that colour and font style; relexing removed any stale paint
         ranges.push_back({toks[i].start, toks[i].end - toks[i].start, kind});
     }
@@ -1372,7 +1401,11 @@ void MainWindow::applyStyles()
             sci(SCI_STYLESETFORE, sm.style, bgr(m_theme.syntax[sm.cat]));
             // bold/italic come from the theme's per-category font style,
             // unless the style map pins its own (markdown **bold** / *italic*)
-            const int fs = sm.fs >= 0 ? sm.fs : m_theme.fontStyle[sm.cat];
+            int fs = sm.fs >= 0 ? sm.fs : m_theme.fontStyle[sm.cat];
+            if (sm.fs < 0 && sm.cat == Languages::Keyword
+                    && std::strcmp(m_lang->lexer, "lua") == 0
+                    && luaKeywordItalicFallback(m_theme))
+                fs |= Languages::FsItalic;   // Lua fallback, see luaCtxFs
             sci(SCI_STYLESETBOLD, sm.style, (fs & Languages::FsBold) ? 1 : 0);
             sci(SCI_STYLESETITALIC, sm.style, (fs & Languages::FsItalic) ? 1 : 0);
             // STYLECLEARALL above reset every style to the editor font; italic styles
@@ -1387,6 +1420,8 @@ void MainWindow::applyStyles()
     {
         Languages::Cat cats[CtxKindCount], fsCats[CtxKindCount];
         ctxCats(m_theme, cats, fsCats);
+        if (m_lang && std::strcmp(m_lang->lexer, "lua") == 0)
+            luaCtxFs(m_theme, cats, fsCats);
         for (int k = 0; k < CtxKindCount; ++k) {
             const int style = kCtxStyle0 + k;
             const int fs = m_theme.fontStyle[fsCats[k]];
