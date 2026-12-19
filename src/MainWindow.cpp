@@ -40,6 +40,7 @@
 #include <QFont>
 #include <QPlainTextEdit>
 #include <QPalette>
+#include <QSettings>
 #include <QResizeEvent>
 #include <QFrame>
 #include <QScrollBar>
@@ -1309,7 +1310,10 @@ void MainWindow::syncHScrollInset()
 static QString italicFamilyFor(const QString &family, int size)
 {
     // applyStyles runs on every theme/language change; scanning font families
-    // each time would be wasteful, so cache on (family, size).
+    // each time would be wasteful, so cache on (family, size). The scan below is the one slow step of
+    // the editor start (every installed family is probed), so its answer is also kept in gilamp.conf
+    // ([Cache] italicKey / italicFamily) and reused by the next launch; it is only redone when the font
+    // or its size changes, or when the remembered fallback is no longer installed.
     static QString cachedFamily, cachedResult;
     static int cachedSize = -1;
     if (family == cachedFamily && size == cachedSize)
@@ -1321,26 +1325,37 @@ static QString italicFamilyFor(const QString &family, int size)
                 return true;
         return false;
     };
+    const QString diskKey = family + QLatin1Char('|') + QString::number(size);
     QString result = family;
     if (!hasItalic(family) && !hasItalic(QFontInfo(QFont(family)).family())) {
         // second check above resolves aliases like "Monospace"
-        const QString probe = QStringLiteral("MMMMMMMMMM");
-        const double target = QFontMetricsF(QFont(family, size)).horizontalAdvance(probe);
-        QString best;
-        double bestScore = 1e9;
-        for (const QString &fam : QFontDatabase::families()) {
-            if (fam == family || !QFontDatabase::isFixedPitch(fam) || !hasItalic(fam))
-                continue;
-            double score = std::abs(QFontMetricsF(QFont(fam, size)).horizontalAdvance(probe) - target);
-            // prefer families that look like code fonts over e.g. a mono CJK fallback
-            if (!fam.contains(QLatin1String("Mono"), Qt::CaseInsensitive)
-                    && !fam.contains(QLatin1String("Code"), Qt::CaseInsensitive)
-                    && !fam.contains(QLatin1String("Console"), Qt::CaseInsensitive))
-                score += 4.0;
-            if (score < bestScore) { bestScore = score; best = fam; }
+        QSettings cache(Config::path(), QSettings::IniFormat);
+        const QString remembered = cache.value(QStringLiteral("Cache/italicFamily")).toString();
+        if (cache.value(QStringLiteral("Cache/italicKey")).toString() == diskKey
+                && !remembered.isEmpty() && (remembered == family || QFontDatabase::hasFamily(remembered))) {
+            result = remembered;                        // same font and size as last run: skip the scan
+        } else {
+            const QString probe = QStringLiteral("MMMMMMMMMM");
+            const double target = QFontMetricsF(QFont(family, size)).horizontalAdvance(probe);
+            QString best;
+            double bestScore = 1e9;
+            for (const QString &fam : QFontDatabase::families()) {
+                if (fam == family || !QFontDatabase::isFixedPitch(fam) || !hasItalic(fam))
+                    continue;
+                double score = std::abs(QFontMetricsF(QFont(fam, size)).horizontalAdvance(probe) - target);
+                // prefer families that look like code fonts over e.g. a mono CJK fallback
+                if (!fam.contains(QLatin1String("Mono"), Qt::CaseInsensitive)
+                        && !fam.contains(QLatin1String("Code"), Qt::CaseInsensitive)
+                        && !fam.contains(QLatin1String("Console"), Qt::CaseInsensitive))
+                    score += 4.0;
+                if (score < bestScore) { bestScore = score; best = fam; }
+            }
+            if (!best.isEmpty())
+                result = best;
+            cache.setValue(QStringLiteral("Cache/italicKey"), diskKey);   // remember for the next launch
+            cache.setValue(QStringLiteral("Cache/italicFamily"), result);
+            cache.sync();
         }
-        if (!best.isEmpty())
-            result = best;
     }
     cachedFamily = family;
     cachedSize = size;
