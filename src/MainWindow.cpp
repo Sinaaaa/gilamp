@@ -834,6 +834,17 @@ static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteA
         return -1;   // control-flow and other keywords keep the Keyword colour
     }
     // identifier token from here on
+    // Python/Ruby lexers give class/module names their own style. Including
+    // those tokens in the scan lets definitions register in classNames;
+    // without them the next included token looked like it followed `class`
+    // (Python `class AdminRole: ADMIN, ...` collected ADMIN as the class
+    // name). Definition site and references both take the class
+    // colour/italic, like C/C++/Lua/Rust; ALL_CAPS stays constant.
+    if ((mode == CtxPython && tok.style == SCE_P_CLASSNAME)
+            || (mode == CtxRuby && (tok.style == SCE_RB_CLASSNAME || tok.style == SCE_RB_MODULE_NAME))) {
+        if (ctxAllCaps(w)) return CtxConstant;
+        return CtxClass;
+    }
     if (mode == CtxRuby && (tok.style == SCE_RB_INSTANCE_VAR || tok.style == SCE_RB_CLASS_VAR))
         return CtxProperty;   // @name, @@name
     if (mode == CtxRuby && tok.style == SCE_RB_GLOBAL)
@@ -886,12 +897,16 @@ static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteA
     if ((mode == CtxPython || mode == CtxRust) && ctxCapitalized(w) && tok.nextChar == '('
             && tok.prevChar != '.')
         return CtxClass;   // Person(...) / Some(...): class or variant constructor, not a plain call
+    if (tok.prevArrow && ctxCapitalized(w) && (mode == CtxPython || mode == CtxRust))
+        return CtxClass;   // trailing return type: def f() -> Person, fn f() -> Person
     if (tok.prevArrow || tok.prevChar == '.')
         return tok.nextChar == '(' ? CtxFunction : CtxProperty;
     if (tok.prevScope)
         return tok.nextChar == '(' ? CtxFunction : (ctxCapitalized(w) ? CtxClass : CtxProperty);
     if (tok.nextScope)
-        return CtxClass;   // Foo::bar, std::string: the qualifier is a class/namespace
+        return ctxCapitalized(w) ? CtxClass : CtxSupport;   // Role::ADMIN vs std::string, std::vec::Vec
+    if (mode == CtxCpp && !jsLike && w.size() > 1 && w.back() == '_')
+        return CtxProperty;   // trailing-underscore member convention: name_, active_, name_(...) initializer
     if (tok.nextChar == '(')
         return CtxFunction;   // call or definition; new/class context was handled above
     if (tok.nextChar == ':' && (tok.prevChar == '{' || tok.prevChar == ',' || tok.lineStart))
@@ -904,8 +919,9 @@ static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteA
         if (tok.prevChar == ',' && tok.nextChar == '>')
             return CtxClass;
         if (tok.prevChar == ':' && (tok.nextChar == ';' || tok.nextChar == ',' || tok.nextChar == ')'
-                                    || tok.nextChar == '=' || tok.nextChar == '[' || tok.nextChar == '|'))
-            return CtxClass;   // type annotation: let p: Person
+                                    || tok.nextChar == '=' || tok.nextChar == '[' || tok.nextChar == '|'
+                                    || tok.nextChar == '{'))
+            return CtxClass;   // type annotation: let p: Person, function f(): Person {
         if (tok.prevChar == '[' && (tok.nextChar == ']' || tok.nextChar == '('))
             return CtxClass;   // attribute/annotation: [Foo], @Foo handled by prevChar '@' below
         if (tok.prevChar == '@')
@@ -956,7 +972,7 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
                      builtinStyles, operatorStyles = {SCE_C_OPERATOR};
     const auto lexerIs = [lang](const char *name) { return lang && std::strcmp(lang->lexer, name) == 0; };
     if (lexerIs("python")) {
-        mode = CtxPython; identStyles = {SCE_P_IDENTIFIER}; wordStyles = {SCE_P_WORD};
+        mode = CtxPython; identStyles = {SCE_P_IDENTIFIER, SCE_P_CLASSNAME}; wordStyles = {SCE_P_WORD};
         builtinStyles = {SCE_P_WORD2}; operatorStyles = {SCE_P_OPERATOR};
     } else if (lexerIs("lua")) {
         mode = CtxLua; identStyles = {SCE_LUA_IDENTIFIER}; wordStyles = {SCE_LUA_WORD}; operatorStyles = {SCE_LUA_OPERATOR};
@@ -964,7 +980,8 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
         mode = CtxRust; identStyles = {SCE_RUST_IDENTIFIER}; wordStyles = {SCE_RUST_WORD}; operatorStyles = {SCE_RUST_OPERATOR};
     } else if (lexerIs("ruby")) {
         mode = CtxRuby; wordStyles = {SCE_RB_WORD}; operatorStyles = {SCE_RB_OPERATOR};
-        identStyles = {SCE_RB_IDENTIFIER, SCE_RB_WORD_DEMOTED, SCE_RB_INSTANCE_VAR, SCE_RB_CLASS_VAR, SCE_RB_GLOBAL};
+        identStyles = {SCE_RB_IDENTIFIER, SCE_RB_WORD_DEMOTED, SCE_RB_INSTANCE_VAR, SCE_RB_CLASS_VAR, SCE_RB_GLOBAL,
+                       SCE_RB_CLASSNAME, SCE_RB_MODULE_NAME};
     } else if (lexerIs("perl")) {
         mode = CtxPerl; wordStyles = {SCE_PL_WORD}; operatorStyles = {SCE_PL_OPERATOR, SCE_PL_PUNCTUATION};
         identStyles = {SCE_PL_IDENTIFIER, SCE_PL_SCALAR, SCE_PL_ARRAY, SCE_PL_HASH, SCE_PL_SYMBOLTABLE};
@@ -1093,10 +1110,18 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
     // Class/type names defined in the scanned range, so bare uses (Person.about)
     // colour as classes without colouring every Capitalized variable (John.length).
     std::vector<std::string_view> classNames;
-    for (size_t i = 1; i < toks.size(); ++i)
-        if (toks[i].role == 0
-                && ctxInList(toks[i - 1].text, "class interface enum struct union namespace protocol trait object extension record type impl module package"))
-            classNames.push_back(toks[i].text);
+    for (size_t i = 1; i < toks.size(); ++i) {
+        if (toks[i].role != 0
+                || !ctxInList(toks[i - 1].text, "class interface enum struct union namespace protocol trait object extension record type impl module package"))
+            continue;
+        // Only whitespace may separate keyword and name: if the lexer gave
+        // the real name a style the scan excludes, the next included token
+        // must not be collected in its place, in any language.
+        bool adjacent = true;
+        for (int p = toks[i - 1].relEnd; p < toks[i].relStart; ++p)
+            if (s[p] != ' ' && s[p] != '\t' && s[p] != '\r' && s[p] != '\n') adjacent = false;
+        if (adjacent) classNames.push_back(toks[i].text);
+    }
     if (mode == CtxLua) {
         // Lua has no class keyword: a class is a Capitalized table, defined as
         // `local Session = { ... }` (or via setmetatable), and often declared
