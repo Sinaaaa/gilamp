@@ -68,6 +68,7 @@ private:
     void saveAs();
     bool saveTo(const QString &path);
     void preferences();
+    void showCredits();   // Help > Credits attribution popup
     void updateTitle();
     void showFind();
     void findStep(bool forward);

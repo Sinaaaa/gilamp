@@ -34,6 +34,11 @@
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <QFont>
+#include <QPlainTextEdit>
 #include <QPalette>
 #include <QResizeEvent>
 #include <QFrame>
@@ -135,6 +140,9 @@ MainWindow::MainWindow(const QString &initialFile)
     m_searchHistMenu->setToolTipsVisible(true);
     // Rebuilt every time the History menu opens (the file list may have been changed by another GiLamp process).
     connect(history, &QMenu::aboutToShow, this, [this]{ fillFileHistory(m_fileHistMenu); fillSearchHistory(m_searchHistMenu); });
+
+    QMenu *help = menuBar()->addMenu(tr("Help"));
+    help->addAction(tr("Credits"), this, &MainWindow::showCredits);
 
     // Central area: banners on top, then the editor/results splitter.
     auto *central = new QWidget(this);
@@ -2189,6 +2197,162 @@ void MainWindow::preferences()
     connect(dlg, &PreferencesDialog::applyRequested, this, applyPrefs);   // Apply: same work, dialog stays open
     connect(dlg, &QDialog::accepted, this, applyPrefs);
     dlg->show();   // NOT open(): QDialog::open() is modal by definition and overrides NonModal
+}
+
+void MainWindow::showCredits()
+{
+    // Attribution panel text: Scintilla/Lexilla notice + theme creators.
+    // None of the built-in themes are gilamp's own work (see the text).
+    static const char kCreditsText[] = R"CREDITS(
+Credits
+=======
+
+Editor component
+----------------
+
+gilamp's editing component and syntax lexers are Scintilla and Lexilla,
+created by Neil Hodgson.
+
+License for Lexilla, Scintilla, and SciTE
+
+Copyright 1998-2021 by Neil Hodgson <neilh@scintilla.org>
+
+All Rights Reserved
+
+Permission to use, copy, modify, and distribute this software and its
+documentation for any purpose and without fee is hereby granted,
+provided that the above copyright notice appear in all copies and that
+both that copyright notice and this permission notice appear in
+supporting documentation.
+
+NEIL HODGSON DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS, IN NO EVENT SHALL NEIL HODGSON BE LIABLE FOR ANY
+SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE
+OR PERFORMANCE OF THIS SOFTWARE.
+
+Colour themes
+-------------
+
+None of the built-in colour themes were created by the author of gilamp.
+Each theme's palette and design are the work of its original creator(s)
+below, adapted here for gilamp's syntax categories. The themes remain
+the copyright of their respective creators and are used under the
+licences noted. Theme names belong to their respective projects; no
+endorsement by any of them is implied.
+
+Tokyo Night Storm, Tokyo Night, Tokyo Night Moon, Tokyo Night Light
+    Enkia (Tokyo Night for Visual Studio Code, MIT) and
+    Folke Lemaitre (tokyonight.nvim, Apache-2.0; Moon palette and
+    italic rules)
+    https://github.com/enkia/tokyo-night-vscode-theme
+    https://github.com/folke/tokyonight.nvim
+
+Catppuccin Latte, Catppuccin Frappe, Catppuccin Macchiato, Catppuccin Mocha
+    The Catppuccin project and its contributors (originally created
+    by Pocco81); palette and Visual Studio Code port by Catppuccin, MIT
+    https://github.com/catppuccin/catppuccin
+    https://github.com/catppuccin/vscode
+
+Ayu Dark, Ayu Mirage, Ayu Light
+    Ike Kurghinyan (ayu for Visual Studio Code); original Ayu theme
+    by dempfi, ayu-colors palette by Konstantin Pschera, MIT
+    https://github.com/ayu-theme/vscode-ayu
+
+Bluloco Dark
+    Umut Topuzoğlu (uloco), LGPL-3.0
+    https://github.com/uloco/theme-bluloco-dark
+
+Cobalt2
+    Wes Bos, MIT
+    https://github.com/wesbos/cobalt2-vscode
+
+Dracula
+    Zeno Rocha and the Dracula Theme contributors, MIT
+    https://github.com/dracula/dracula-theme
+
+Everforest
+    Sainnhe Park (sainnhe) and contributors, MIT
+    https://github.com/sainnhe/everforest
+
+GitHub Dark
+    GitHub's Primer team, MIT
+    https://github.com/primer/github-vscode-theme
+
+Gruvbox
+    Pavel Pertsev (morhetz), MIT/X11
+    https://github.com/morhetz/gruvbox
+
+Kanagawa
+    Tommaso Laurenzi (rebelot), MIT
+    https://github.com/rebelot/kanagawa.nvim
+
+Monokai
+    Monokai and Monokai Pro colour schemes created by
+    Wimer Hazenberg (Monokai); community-edition adaptation via
+    Kate's Monokai-Pro-CE theme, after Subtheme's Monokai Pro
+    adaptation (MIT). Monokai Pro colours are copyright Monokai.
+    https://monokai.pro
+
+Nightfox
+    EdenEast, MIT
+    https://github.com/EdenEast/nightfox.nvim
+
+Noctis, Noctis Azureus, Noctis Bordo, Noctis Hibernus, Noctis Lilac,
+Noctis Lux, Noctis Minimus, Noctis Obscuro, Noctis Sereno, Noctis Uva,
+Noctis Viola
+    Liviu Schera and contributors, MIT
+    https://github.com/liviuschera/noctis
+
+Nord
+    Sven Greb and Arctic Ice Studio, MIT
+    https://github.com/nordtheme/nord
+
+One Dark Pro
+    Binaryify, MIT; based on Atom's One Dark theme
+    https://github.com/Binaryify/OneDark-Pro
+
+One Monokai
+    Joshua Azemoh (azemoh), MIT
+    https://github.com/azemoh/vscode-one-monokai
+
+Rose Pine
+    The Rosé Pine project (mvllow) and contributors, MIT
+    https://github.com/rose-pine/rose-pine-theme
+
+Full licence texts for the themes above are available from their
+respective project pages linked here.
+)CREDITS";
+    // Same no-grab policy as preferences(): heap dialog, non-modal, show().
+    auto *dlg = new QDialog(this);
+    dlg->setWindowTitle(tr("Credits"));
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowModality(Qt::NonModal);
+    auto *lay = new QVBoxLayout(dlg);
+    auto *text = new QPlainTextEdit(QString::fromUtf8(kCreditsText), dlg);
+    text->setReadOnly(true);
+    text->setLineWrapMode(QPlainTextEdit::NoWrap);
+    text->setFont(QFont(m_cfg.fontFamily, m_cfg.fontSize));
+    // Same vertical bar as the editor/dialogs: EditorScrollStyle + edge grab
+    // (track = base, the text area background, like the file picker list).
+    applyVerticalScrollStyle(dlg, text->verticalScrollBar(), m_theme.base, m_theme.mid,
+                             m_theme.midlight, m_cfg.vScrollThicknessDivisor,
+                             m_cfg.vScrollMinLengthDivisor);
+    installVerticalScrollEdgeGrab(dlg, { text->verticalScrollBar() });
+    text->horizontalScrollBar()->setStyleSheet(scrollbarCss(m_theme, 0, m_theme.base));
+    lay->addWidget(text);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dlg);
+    if (auto *closeBtn = buttons->button(QDialogButtonBox::Close)) {
+        closeBtn->setIcon(QIcon());   // text only: no themed X
+        closeBtn->setText(tr("Close"));
+    }
+    connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::close);
+    lay->addWidget(buttons);
+    dlg->resize(780, 660);
+    dlg->show();   // NOT exec()/open(): no local event loop, no focus grab
 }
 
 // Search
