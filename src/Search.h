@@ -239,7 +239,7 @@ public:
         lay->setSizeConstraint(QLayout::SetNoConstraint);     // layout must not impose a minimum height
         lay->addLayout(m_head); lay->addWidget(m_list, 1);
 
-        auto *empty = new QListWidgetItem(tr("No search results yet."), m_list);
+        auto *empty = new QListWidgetItem(tr(" No search results yet."), m_list);
         empty->setFlags(Qt::ItemIsEnabled);   // placeholder until the first search, not clickable
         empty->setData(Qt::UserRole + 5, true);   // delegate paints it in the theme accent
         connect(m_close, &QAbstractButton::clicked, this, &SearchResultsPanel::closeRequested);
