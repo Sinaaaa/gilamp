@@ -2,6 +2,29 @@
 
 static QColor C(const char *h) { return QColor(QString::fromLatin1(h)); }
 
+// ---- Contextual-pass audit (2026-12) -------------------------------------------------------
+// Each family below was checked against its upstream definition (official VS Code theme,
+// tmTheme, or the vim/nvim original): which colour class/type names, obj.prop, calls,
+// ALL_CAPS constants, declaration keywords, this/self, support variables (console/window)
+// and primitive types take there. Where upstream has no distinct association for a slot,
+// the Noctis association is the fallback (class/support = Link italic, ALL_CAPS =
+// Attribute italic, declaration = Tag, primitive type = Type italic).
+// applyCtx sets colour and font style from the same category; callers override the
+// *Fs fields where upstream splits them (noted at the call site).
+static void applyCtx(Theme &t, Languages::Cat cls, Languages::Cat prop, Languages::Cat fn,
+                     Languages::Cat cnst, Languages::Cat decl, Languages::Cat ths,
+                     Languages::Cat sup, Languages::Cat typ)
+{
+    t.ctxClass = cls;       t.ctxClassFs = cls;
+    t.ctxProperty = prop;   t.ctxPropertyFs = prop;
+    t.ctxFunction = fn;     t.ctxFunctionFs = fn;
+    t.ctxConstant = cnst;   t.ctxConstantFs = cnst;
+    t.ctxDecl = decl;       t.ctxDeclFs = decl;
+    t.ctxThis = ths;        t.ctxThisFs = ths;
+    t.ctxSupport = sup;     t.ctxSupportFs = sup;
+    t.ctxType = typ;        t.ctxTypeFs = typ;
+}
+
 // ---- Tokyo Night, colour-for-colour from the official VS Code theme ----
 // (enkia/tokyo-night-vscode-theme, Storm json + website screenshot). Night and Storm share
 // every colour except Editor Background (Night = #1a1b26, Storm = #24283b) and the comment
@@ -47,6 +70,7 @@ static Theme baseDark(const QString &name, const QColor &editorBg, const QColor 
     t.syntax[Heading]   = C("#89ddff"); // markdown h1
     t.fontStyle[Comment] = FsItalic;
     t.fontStyle[Heading] = FsBold;
+    applyCtx(t, Default, Operator, Function, Constant, Keyword, This, Default, Keyword); // class names = foreground upstream
     return t;
 }
 static Theme baseLight()
@@ -87,6 +111,7 @@ static Theme baseLight()
     t.syntax[Heading]   = C("#363c4d");
     t.fontStyle[Comment] = FsItalic;
     t.fontStyle[Heading] = FsBold;
+    applyCtx(t, Default, Operator, Function, Constant, Keyword, This, Default, Keyword); // class names = foreground upstream
     return t;
 }
 
@@ -138,7 +163,11 @@ static Theme baseCatppuccin(const QString &name, const Cat &p, bool light)
     t.fontStyle[Comment]  = FsItalic;
     t.fontStyle[Function] = FsItalic;
     t.fontStyle[Type]     = FsItalic;
+    t.fontStyle[Class]    = FsItalic;
+    t.fontStyle[This]     = FsItalic;
     t.fontStyle[Heading]  = FsBold;
+    // Primitive types are storage.type = mauve (Keyword); support = built-in red.
+    applyCtx(t, Class, Property, Function, Constant, Keyword, This, Builtin, Keyword);
     (void)p.subtext0; (void)p.sky;
     return t;
 }
@@ -179,7 +208,10 @@ static Theme makeDracula()
     t.syntax[Error]     = C("#ff5555");
     t.syntax[Heading]   = C("#bd93f9");
     t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[This]    = FsItalic;
+    t.fontStyle[Builtin] = FsItalic;
     t.fontStyle[Heading] = FsBold;
+    applyCtx(t, Type, Property, Function, Constant, Keyword, This, Builtin, Type);
     return t;
 }
 static Theme makeEverforest()
@@ -220,6 +252,7 @@ static Theme makeEverforest()
     t.syntax[Heading]   = C("#e69875");
     t.fontStyle[Comment] = FsItalic;
     t.fontStyle[Heading] = FsBold;
+    applyCtx(t, Type, Default, Function, Constant, Keyword, This, Default, Type);
     return t;
 }
 static Theme makeGruvbox()
@@ -260,6 +293,7 @@ static Theme makeGruvbox()
     t.syntax[Heading]   = C("#b8bb26");
     t.fontStyle[Comment] = FsItalic;
     t.fontStyle[Heading] = FsBold;
+    applyCtx(t, Type, Property, Function, Constant, Keyword, This, Builtin, Type);
     return t;
 }
 static Theme makeKanagawa()
@@ -299,7 +333,10 @@ static Theme makeKanagawa()
     t.syntax[Error]     = C("#e82424");
     t.syntax[Heading]   = C("#7e9cd8");
     t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Keyword] = FsItalic;
+    t.fontStyle[This]    = FsItalic;
     t.fontStyle[Heading] = FsBold;
+    applyCtx(t, Type, Class, Function, Constant, Keyword, This, Builtin, Type);
     return t;
 }
 static Theme makeNightfox()
@@ -338,8 +375,14 @@ static Theme makeNightfox()
     t.syntax[Link]      = C("#719cd6");
     t.syntax[Error]     = C("#c94f6d");
     t.syntax[Heading]   = C("#719cd6");
-    t.fontStyle[Comment] = FsItalic;
-    t.fontStyle[Heading] = FsBold;
+    t.fontStyle[Comment]  = FsItalic;
+    t.fontStyle[Function] = FsItalic;
+    t.fontStyle[Type]     = FsItalic;
+    t.fontStyle[This]     = FsItalic;
+    t.fontStyle[Heading]  = FsBold;
+    applyCtx(t, Class, Property, Function, Constant, Keyword, This, Builtin, Type);
+    t.ctxClassFs = Type;       // yellow class names, type italic
+    t.ctxSupportFs = Function; // cyan support names, function italic
     return t;
 }
 static Theme makeNord()
@@ -380,6 +423,7 @@ static Theme makeNord()
     t.syntax[Heading]   = C("#88c0d0");
     t.fontStyle[Comment] = FsItalic;
     t.fontStyle[Heading] = FsBold;
+    applyCtx(t, Type, Property, Function, Constant, Keyword, This, Default, Keyword);
     return t;
 }
 static Theme makeRosePine()
@@ -419,7 +463,13 @@ static Theme makeRosePine()
     t.syntax[Error]     = C("#eb6f92");
     t.syntax[Heading]   = C("#c4a7e7");
     t.fontStyle[Comment] = FsItalic;
-    t.fontStyle[Heading] = FsBold;
+    t.fontStyle[Type]     = FsItalic;
+    t.fontStyle[This]     = FsItalic;
+    t.fontStyle[Constant] = FsItalic;
+    t.fontStyle[Attribute] = FsItalic;
+    t.fontStyle[Heading]  = FsBold;
+    applyCtx(t, Link, Property, Function, Attribute, Keyword, This, Type, Type);
+    t.ctxClassFs = Type; // Noctis fallback: italic class names; ALL_CAPS italic via Attribute
     return t;
 }
 // ---------------------------------------------------------------------------------------------
@@ -614,6 +664,32 @@ Theme fromSpec(const Spec &s)
         t.ctxDeclFs = Languages::Tag;
         t.ctxSupportFs = Languages::Class;
         t.ctxTypeFs = Languages::Type;
+    } else {
+        // Audited against each upstream VS Code theme (see applyCtx note at top).
+        using namespace Languages;
+        if (t.name.startsWith(QLatin1String("Ayu")))
+            // class gold, property cyan, this pink italic (fs row), primitive type blue
+            applyCtx(t, Class, Property, Function, Constant, Keyword, This, Builtin, Type);
+        else if (t.name == QLatin1String("GitHub Dark"))
+            // entity.name.type orange, property/support blue, storage red
+            applyCtx(t, Type, Property, Function, Constant, Keyword, This, Property, Keyword);
+        else if (t.name == QLatin1String("One Dark Pro")) {
+            // class yellow, semantic property red, support.variable yellow, this yellow italic
+            applyCtx(t, Type, Tag, Function, Constant, Keyword, This, This, Keyword);
+            t.ctxSupportFs = Default;
+            t.fontStyle[This] = FsItalic;
+        } else if (t.name == QLatin1String("Bluloco Dark"))
+            // entity.name.class pink; support not distinct -> Noctis fallback Link
+            applyCtx(t, Type, Property, Function, Constant, Keyword, This, Link, Type);
+        else if (t.name == QLatin1String("Cobalt2"))
+            // class/type yellow, property mint; support -> Noctis fallback Link
+            applyCtx(t, Class, Property, Function, Constant, Keyword, This, Link, Type);
+        else if (t.name == QLatin1String("One Monokai"))
+            // classes blue, types/constants cyan, this red; support -> Noctis fallback Link
+            applyCtx(t, Type, Property, Function, Constant, Keyword, This, Link, Constant);
+        else if (t.name == QLatin1String("Monokai"))
+            // Kate: class green, DataType cyan italic, Variable/this orange italic
+            applyCtx(t, Class, Property, Function, Constant, Keyword, This, Builtin, Type);
     }
     return t;
 }

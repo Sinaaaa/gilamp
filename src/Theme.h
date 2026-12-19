@@ -23,8 +23,8 @@ struct Theme {
     // Font style per category: Languages::FsBold | Languages::FsItalic
     int fontStyle[Languages::CatCount] = {};
     // Contextual recolour pass (MainWindow.cpp): which category colour each
-    // contextual kind takes. Defaults are the semantic categories; a theme
-    // family whose associations differ overrides them (Noctis, in Theme.cpp).
+    // contextual kind takes. Defaults are the semantic categories; every theme
+    // family overrides them from its upstream audit (applyCtx in Theme.cpp).
     Languages::Cat ctxClass    = Languages::Type;     // class/type names
     Languages::Cat ctxProperty = Languages::Property; // obj.prop, object keys
     Languages::Cat ctxFunction = Languages::Function; // calls and definitions
