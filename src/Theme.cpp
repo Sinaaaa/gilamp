@@ -13,7 +13,7 @@ static QColor C(const char *h) { return QColor(QString::fromLatin1(h)); }
 // and declaration take that category's style, but the five kinds Noctis italicizes
 // (class, ALL_CAPS, this/self, support, primitive type) must actually come out
 // italic. Borrowing the colour category's style is not enough: in Nord, Bluloco,
-// Cobalt2, Tokyo Night and Gruvbox every non-comment category is upright, so the
+// Cobalt2 and Gruvbox every non-comment category is upright, so the
 // fallback borrowed the colour and silently dropped the italic. Where the donor
 // category is upright, borrow Comment's italic instead (Doc's, in the few themes
 // whose comments are upright too; that also makes Python docstrings italic there).
@@ -36,6 +36,23 @@ static void applyCtx(Theme &t, Languages::Cat cls, Languages::Cat prop, Language
     t.ctxThis = ths;        t.ctxThisFs = italicDonor(ths);
     t.ctxSupport = sup;     t.ctxSupportFs = italicDonor(sup);
     t.ctxType = typ;        t.ctxTypeFs = italicDonor(typ);
+}
+
+// Tokyo Night follows tokyonight.nvim italics instead of the Noctis fallback:
+// generic keywords italic (fontStyle[Keyword] in each builder below),
+// declaration keywords magenta upright via Attribute, and class names,
+// ALL_CAPS, this/self, support variables and primitive types upright.
+// applyCtx would force fallback italics onto those five kinds, so their
+// *Fs fields are pinned back to upright donors here.
+static void applyTokyoCtx(Theme &t)
+{
+    using namespace Languages;
+    applyCtx(t, Default, Operator, Function, Constant, Attribute, This, Default, Keyword);
+    t.ctxClassFs = Default;     // class names = foreground, upright
+    t.ctxConstantFs = Constant; // ALL_CAPS orange, upright
+    t.ctxThisFs = This;         // this/self red, upright
+    t.ctxSupportFs = Default;   // support variables = foreground, upright
+    t.ctxTypeFs = Attribute;    // primitive types: Keyword colour, upright style
 }
 
 // ---- Tokyo Night, colour-for-colour from the official VS Code theme ----
@@ -61,7 +78,7 @@ static Theme baseDark(const QString &name, const QColor &editorBg, const QColor 
     using namespace Languages;
     t.syntax[Default]   = C("#c0caf5"); // variables
     t.syntax[Comment]   = comment;
-    t.syntax[Keyword]   = C("#bb9af7"); // keyword, storage.type
+    t.syntax[Keyword]   = C("#9d7cd8"); // @keyword purple, italic; decl magenta via Attribute
     t.syntax[Function]  = C("#7aa2f7"); // entity.name.function
     t.syntax[Type]      = C("#2ac3de"); // support.class / support.type, css tags
     t.syntax[Class]     = C("#9ece6a"); // css class selectors
@@ -82,8 +99,9 @@ static Theme baseDark(const QString &name, const QColor &editorBg, const QColor 
     t.syntax[Error]     = C("#ff5370"); // invalid
     t.syntax[Heading]   = C("#89ddff"); // markdown h1
     t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Keyword] = FsItalic; // generic keywords; decl upright via Attribute
     t.fontStyle[Heading] = FsBold;
-    applyCtx(t, Default, Operator, Function, Constant, Keyword, This, Default, Keyword); // class names = foreground upstream
+    applyTokyoCtx(t); // class names = foreground upstream
     return t;
 }
 static Theme baseLight()
@@ -123,8 +141,52 @@ static Theme baseLight()
     t.syntax[Error]     = C("#942f2f");
     t.syntax[Heading]   = C("#363c4d");
     t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Keyword] = FsItalic; // generic keywords; decl upright via Attribute
     t.fontStyle[Heading] = FsBold;
-    applyCtx(t, Default, Operator, Function, Constant, Keyword, This, Default, Keyword); // class names = foreground upstream
+    applyTokyoCtx(t); // class names = foreground upstream
+    return t;
+}
+
+static Theme baseMoon()
+{
+    Theme t; t.name = QStringLiteral("Tokyo Night Moon");
+    t.editorBackground = C("#222436"); t.editorForeground = C("#828bb8");
+    t.caret = C("#c8d3f5"); t.selection = C("#82aaff"); t.selectionText = C("#1b1d2b");
+    t.lineNumber = C("#3b4261"); t.lineNumberBackground = C("#222436");
+    t.fold = C("#3b4261"); t.foldBackground = C("#222436");
+    t.window = C("#222436"); t.windowText = C("#c8d3f5");
+    t.base = C("#222436"); t.alternateBase = C("#1e2030");
+    t.text = C("#828bb8"); t.button = C("#1e2030"); t.buttonText = C("#c8d3f5");
+    t.highlight = C("#82aaff"); t.highlightedText = C("#1b1d2b");
+    t.mid = C("#545c7e"); t.midlight = C("#828bb8"); t.dark = C("#1b1d2b");
+    t.shadow = C("#000000"); t.link = C("#86e1fc");
+    using namespace Languages;
+    t.syntax[Default]   = C("#c8d3f5"); // variables
+    t.syntax[Comment]   = C("#636da6");
+    t.syntax[Keyword]   = C("#fca7ea"); // @keyword pink, italic; decl magenta via Attribute
+    t.syntax[Function]  = C("#82aaff");
+    t.syntax[Type]      = C("#65bcff"); // support.class / support.type, css tags
+    t.syntax[Class]     = C("#c3e88d"); // css class selectors
+    t.syntax[String]    = C("#c3e88d");
+    t.syntax[Doc]       = C("#c3e88d");
+    t.syntax[Number]    = C("#ff966c");
+    t.syntax[Constant]  = C("#ff966c");
+    t.syntax[Property]  = C("#82aaff"); // css property names, json keys
+    t.syntax[Tag]       = C("#ff757f");
+    t.syntax[Attribute] = C("#c099ff"); // html attributes, declaration keywords
+    t.syntax[Preproc]   = C("#4fd6be");
+    t.syntax[Operator]  = C("#89ddff");
+    t.syntax[Builtin]   = C("#65bcff");
+    t.syntax[This]      = C("#ff757f"); // variable.language
+    t.syntax[Escape]    = C("#89ddff");
+    t.syntax[Regex]     = C("#b4f9f8");
+    t.syntax[Link]      = C("#4fd6be"); // markdown links
+    t.syntax[Error]     = C("#ff007c");
+    t.syntax[Heading]   = C("#89ddff");
+    t.fontStyle[Comment] = FsItalic;
+    t.fontStyle[Keyword] = FsItalic; // generic keywords; decl upright via Attribute
+    t.fontStyle[Heading] = FsBold;
+    applyTokyoCtx(t); // class names = foreground upstream
     return t;
 }
 
@@ -710,6 +772,7 @@ Theme fromSpec(const Spec &s)
 Theme Theme::builtin(const QString &name)
 {
     if (name == QLatin1String("Tokyo Night")) return baseDark(name, C("#1a1b26"), C("#565f89"));
+    if (name == QLatin1String("Tokyo Night Moon")) return baseMoon();
     if (name == QLatin1String("Tokyo Night Light")) return baseLight();
     // Catppuccin: base mantle crust surface0 surface2 overlay0 overlay2
     // text subtext1 subtext0 mauve blue green yellow peach sky teal red lavender sapphire pink
@@ -742,7 +805,8 @@ Theme Theme::builtin(const QString &name)
 }
 QStringList Theme::builtinNames()
 {
-    return {QStringLiteral("Tokyo Night Storm"), QStringLiteral("Tokyo Night"), QStringLiteral("Tokyo Night Light"),
+    return {QStringLiteral("Tokyo Night Storm"), QStringLiteral("Tokyo Night"), QStringLiteral("Tokyo Night Moon"),
+             QStringLiteral("Tokyo Night Light"),
              QStringLiteral("Catppuccin Frappe"), QStringLiteral("Catppuccin Macchiato"), QStringLiteral("Catppuccin Mocha"),
              QStringLiteral("Catppuccin Latte"), QStringLiteral("Ayu Dark"), QStringLiteral("Ayu Light"),
              QStringLiteral("Ayu Mirage"), QStringLiteral("Bluloco Dark"), QStringLiteral("Cobalt2"),

@@ -51,7 +51,7 @@ struct Theme {
     // the same lightness. Theme files on disk are never touched.
     void hotSwapGreenPurple();
 
-    static QStringList builtinNames();    // Tokyo Night (Storm/Night/Light), Catppuccin (4), ...
+    static QStringList builtinNames();    // Tokyo Night (Storm/Night/Moon/Light), Catppuccin (4), ...
     static QStringList names();           // same as builtinNames(), for the preferences dropdown
     static Theme builtin(const QString &name);   // unknown name -> Tokyo Night Storm
 };
