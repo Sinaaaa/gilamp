@@ -155,11 +155,13 @@ private:
 // text drawn in segments so the matched substring (item data UserRole+3/+4:
 // start/length in the displayed text) takes the theme's standout blue. On a
 // selected row the match keeps the highlighted-text colour, blue on the
-// highlight background would be unreadable.
+// highlight background would be unreadable. The placeholder row (marked
+// UserRole+5) takes the theme accent instead of the normal text colour.
 class SearchResultDelegate : public QStyledItemDelegate {
 public:
     explicit SearchResultDelegate(QObject *parent = nullptr) : QStyledItemDelegate(parent) {}
     void setMatchColor(const QColor &c) { m_match = c; }
+    void setAccentColor(const QColor &c) { m_accent = c; }
     void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
         QStyleOptionViewItem o(option);
@@ -168,7 +170,10 @@ public:
         const int start = index.data(Qt::UserRole + 3).toInt();
         const int len = index.data(Qt::UserRole + 4).toInt();
         const bool selected = o.state.testFlag(QStyle::State_Selected);
-        const QColor base = o.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        const bool placeholder = index.data(Qt::UserRole + 5).toBool();
+        const QColor base = placeholder && !selected
+            ? m_accent
+            : o.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
         // Background/selection/focus only: keep the text for layout and the
         // focus rect, but paint it transparent; segments are drawn below.
         o.palette.setColor(QPalette::Text, Qt::transparent);
@@ -198,6 +203,7 @@ public:
     }
 private:
     QColor m_match = Qt::white;   // fallback only; set from the theme before the panel shows
+    QColor m_accent = Qt::white;  // ditto: placeholder row colour
 };
 
 // Bottom results bar: only ever created after the first "In Document" search.
@@ -230,6 +236,7 @@ public:
 
         auto *empty = new QListWidgetItem(tr("No search results yet."), m_list);
         empty->setFlags(Qt::ItemIsEnabled);   // placeholder until the first search, not clickable
+        empty->setData(Qt::UserRole + 5, true);   // delegate paints it in the theme accent
         connect(m_close, &QAbstractButton::clicked, this, &SearchResultsPanel::closeRequested);
         const auto fire = [this](QListWidgetItem *it){
             if (it && it->data(Qt::UserRole).isValid())   // placeholder/message rows carry no hit
@@ -286,12 +293,14 @@ public:
     }
     // Close cross: transparent with accent-coloured strokes normally; hover, same
     // effect as the menu titles: highlight background, highlighted text, square corners.
-    // The accent also colours the query in the title; match is the theme blue
-    // for the matched substring in each row. Re-render both on a theme change.
+    // The accent also colours the query in the title and the placeholder
+    // row; match is the theme blue for the matched substring in each row.
+    // Re-render both on a theme change.
     void setChromeStyle(const QColor &accent, const QColor &match,
                         const QColor &highlight, const QColor &highlightedText)
     {
         m_accent = accent;
+        m_delegate->setAccentColor(accent);
         m_delegate->setMatchColor(match);
         m_close->setColors(accent, highlight, highlightedText);
         renderTitle();
