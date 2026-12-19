@@ -113,13 +113,14 @@ private:
 // scroll handle so its hover column lines up over that handle, height thickness + 2 so
 // the hover background has 2 px above and below the cross. The cross
 // scales to the width, cap top landing on the pill top, strip top + 2.
-// Hover/press background is the menu-title highlight, colours from setChromeStyle().
+// Unhovered cross is the theme accent (its usual orange, see MainWindow);
+// hover/press background is the menu-title highlight, colours from setChromeStyle().
 class PanelCloseButton : public QAbstractButton {
 public:
     explicit PanelCloseButton(QWidget *parent) : QAbstractButton(parent) { setMouseTracking(true); }
-    void setColors(const QColor &fg, const QColor &highlight, const QColor &highlightedText)
+    void setColors(const QColor &accent, const QColor &highlight, const QColor &highlightedText)
     {
-        m_fg = fg; m_highlight = highlight; m_highlightedText = highlightedText;
+        m_accent = accent; m_highlight = highlight; m_highlightedText = highlightedText;
         update();
     }
 
@@ -133,7 +134,7 @@ protected:
         const qreal stroke = qMax(1.1, extent * 0.145);
         const qreal r = (extent - stroke) / 2.0;
         p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(QPen(hot ? m_highlightedText : m_fg, stroke, Qt::SolidLine, Qt::RoundCap));
+        p.setPen(QPen(hot ? m_highlightedText : m_accent, stroke, Qt::SolidLine, Qt::RoundCap));
         const QPointF c(width() / 2.0, 2.0 + extent / 2.0);   // cap top = button top + 2 = pill top
         p.drawLine(c + QPointF(-r, -r), c + QPointF(r, r));
         p.drawLine(c + QPointF(-r, r), c + QPointF(r, -r));
@@ -142,7 +143,7 @@ protected:
     void leaveEvent(QEvent *) override { update(); }
 
 private:
-    QColor m_fg = Qt::white, m_highlight = Qt::gray, m_highlightedText = Qt::white;
+    QColor m_accent = Qt::white, m_highlight = Qt::gray, m_highlightedText = Qt::white;
 };
 
 // Bottom results bar: only ever created after the first "In Document" search.
@@ -221,11 +222,11 @@ public:
         if (QWidget *par = m_close->parentWidget(); par && m_close->isVisible())
             m_close->move(par->width() - thick, m_close->y());
     }
-    // Close cross hover, same effect as the menu titles: highlight background, highlighted
-    // text, square corners. Transparent and window-text coloured normally.
-    void setChromeStyle(const QColor &fg, const QColor &highlight, const QColor &highlightedText)
+    // Close cross: transparent with accent-coloured strokes normally; hover, same
+    // effect as the menu titles: highlight background, highlighted text, square corners.
+    void setChromeStyle(const QColor &accent, const QColor &highlight, const QColor &highlightedText)
     {
-        m_close->setColors(fg, highlight, highlightedText);
+        m_close->setColors(accent, highlight, highlightedText);
     }
     // Take the close button out of the header and reparent it as an overlay (the splitter's
     // parent, never the splitter itself: a QSplitter adopts child widgets as panes),

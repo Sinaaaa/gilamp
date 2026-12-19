@@ -144,8 +144,8 @@ private:
 
 // Splitter handle painted like the editor's bottom scrollbar tab: same painted thickness and
 // length from the horizontal divisors, centred in a slightly taller clickable strip on a
-// track-coloured background. Colour is the caller's choice (the results panel uses the basic
-// text colour, so it does not read as another scrollbar). Vertical splitter only: the pill
+// track-coloured background. Colour is the caller's choice (the results panel uses the theme
+// accent, matching its close cross). Vertical splitter only: the pill
 // is horizontal. No Q_OBJECT needed: only paintEvent / createHandle are overridden.
 class PillSplitterHandle : public QSplitterHandle {
 public:

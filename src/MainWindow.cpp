@@ -1442,9 +1442,12 @@ void MainWindow::applyStyles()
     }
     const QString sbCss = scrollbarCss(m_theme);
     applyEditorScrollStyle(m_ed, m_theme, m_hInset, m_cfg);
+    // Theme accent: its usual orange (Number colour, as the toast), not a fixed
+    // orange. Shared by the results drag pill and the unhovered close cross.
+    const QColor accent = m_theme.syntax[Languages::Number];
     if (auto *split = dynamic_cast<PillSplitter *>(m_split))
-        split->setHandleStyle(bg, fg, m_cfg.hScrollThicknessDivisor, m_cfg.hScrollMaxLengthDivisor);
-    if (m_results) m_results->setChromeStyle(m_theme.windowText, m_theme.highlight, m_theme.highlightedText);
+        split->setHandleStyle(bg, accent, m_cfg.hScrollThicknessDivisor, m_cfg.hScrollMaxLengthDivisor);
+    if (m_results) m_results->setChromeStyle(accent, m_theme.highlight, m_theme.highlightedText);
     if (m_results) m_results->setScrollStyle(sbCss, m_theme.editorBackground, m_theme.mid,
                                              m_theme.midlight, m_cfg.vScrollThicknessDivisor,
                                              2 * m_cfg.vScrollMinLengthDivisor);   // tiny bar: half the minimum tab length
@@ -2554,7 +2557,7 @@ void MainWindow::ensureResults()
     m_results->setScrollStyle(scrollbarCss(m_theme), m_theme.editorBackground, m_theme.mid,
                               m_theme.midlight, m_cfg.vScrollThicknessDivisor,
                               2 * m_cfg.vScrollMinLengthDivisor);   // tiny bar: half the minimum tab length
-    m_results->setChromeStyle(m_theme.windowText, m_theme.highlight, m_theme.highlightedText);
+    m_results->setChromeStyle(m_theme.syntax[Languages::Number], m_theme.highlight, m_theme.highlightedText);   // theme accent, as in applyStyles
     installScrollEdgeGrab();   // panel is created lazily, after applyStyles last ran
 }
 
