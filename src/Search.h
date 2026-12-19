@@ -254,30 +254,35 @@ public:
     // No minimum height: the splitter handle can squeeze the bar down to a sliver.
     QSize minimumSizeHint() const override { return QSize(0, 0); }
     QScrollBar *verticalScrollBar() const { return m_list->verticalScrollBar(); }
-    // Height that exactly fits the title plus every row (no rows after a
-    // no-matches search, so just the title line), for the current
-    // result count. The horizontal bar is 6 px in scrollbarCss(); reserve it
-    // only when rows overflow sideways, otherwise it would sit over the last
-    // row. Measure the new rows directly: the bar range can still describe the
-    // previous search. If the contents already reach cap, the caller clamps
-    // anyway, so skip that check; it then only runs when few enough rows fit
-    // under cap, never over a huge result list.
+    // Panel height for the current result count. `cap` (Preferences: Max Height after search) is a
+    // GUIDELINE, not a limit to the pixel: when every row fits under it, the height fits the title plus
+    // every row exactly (no rows after a no-matches search, so just the title line). When the rows do not
+    // all fit, the height snaps to the WHOLE number of rows nearest to the cap (at least one), so no row is
+    // ever cut in half at the bottom; it can end up up to half a row over the cap.
+    // The horizontal bar is 6 px in scrollbarCss(): reserve it when rows overflow sideways, otherwise it
+    // would sit over the last row. Measure the new rows directly: the bar range can still describe the
+    // previous search. sizeHintForColumn() walks every row, so lists beyond kSidewaysCheckRows are assumed
+    // to overflow sideways (a 6 px gap at worst, never a clipped row).
     int contentHeight(int cap) const
     {
+        constexpr int kSidewaysCheckRows = 2000;
         int rowH = m_list->count() ? m_list->sizeHintForRow(0) : 0;
         if (rowH <= 0) rowH = m_list->fontMetrics().height() + 2;
         // No title before the first search: count no title line, otherwise
         // the placeholder panel gets a blank line above its one row.
         const int titleH = (m_titleHasQuery || !m_plainTitle.isEmpty())
             ? qMax(m_title->sizeHint().height(), m_title->fontMetrics().height()) : 0;
-        const int headH = titleH
-                        + m_head->contentsMargins().top() + m_head->contentsMargins().bottom();
+        const int base = titleH + m_head->contentsMargins().top() + m_head->contentsMargins().bottom()
+                       + 2 * m_list->frameWidth();           // everything except the rows
         const int rows = m_list->count();
-        const int fit = headH + rows * rowH + 2 * m_list->frameWidth();
-        if (fit >= cap) return fit;
-        const bool sideways = rows > 0
-            && m_list->sizeHintForColumn(0) > m_list->width() - 2 * m_list->frameWidth();
-        return fit + (sideways ? 6 : 0);
+        if (rows == 0) return base;
+        const bool sideways = rows > kSidewaysCheckRows
+            || m_list->sizeHintForColumn(0) > m_list->width() - 2 * m_list->frameWidth();
+        const int extra = sideways ? 6 : 0;
+        const int all = base + rows * rowH + extra;
+        if (all <= cap) return all;                           // everything fits under the guideline
+        const int n = qMax(1, qRound(double(cap - base - extra) / rowH));   // nearest whole row count
+        return n >= rows ? all : base + n * rowH + extra;
     }
     // Vertical bar: editor style, theme colours, vertical thickness/min-length divisors from
     // Preferences. Horizontal bar keeps the slim CSS.

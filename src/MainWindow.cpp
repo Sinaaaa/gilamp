@@ -2597,10 +2597,10 @@ void MainWindow::showResultsBar(int percent)
     applyView();   // keep the View menu diamond truthful
     m_results->show();
     const int h = m_split->height();
-    const int maxBar = h * percent / 100;   // Preferences: Max Height after search
+    const int maxBar = h * percent / 100;   // Preferences: Max Height after search (a guideline: the panel snaps to whole rows)
     // Recalculate on every search, even if the panel is already open or was
-    // dragged to another height: match the new result count, capped at maxBar.
-    const int bar = qMin(maxBar, m_results->contentHeight(maxBar));
+    // dragged to another height: match the new result count, near maxBar but never cutting a row in half.
+    const int bar = qMin(h - m_split->handleWidth(), m_results->contentHeight(maxBar));   // only the splitter itself is a hard limit
     // Pane sizes plus the handle strip between them make up the splitter
     // height: the editor pane gives up the handle width too, otherwise the
     // panel comes up that much short (half the title line with no rows).
