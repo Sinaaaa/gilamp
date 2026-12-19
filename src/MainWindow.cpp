@@ -777,6 +777,19 @@ void MainWindow::rubberPixelBegin()
     QWidget *vp = m_ed->viewport();
     m_rbLineH = int(sci(SCI_TEXTHEIGHT, 0));
     if (m_rbLineH <= 0) return;
+    if (m_rbMouse.y() >= 0) {
+        // Already at the regular end position (or the document fits the
+        // screen): enlarging the viewport would make Scintilla pull the
+        // view back one line and hide the blank remainder under the last
+        // line. Stay in whole-line mode; there is nowhere to scroll.
+        const intptr_t lineCount = sci(SCI_GETLINECOUNT);
+        const intptr_t totalDisplay = lineCount > 0
+            ? sci(SCI_VISIBLEFROMDOCLINE, uintptr_t(lineCount - 1))
+                  + sci(SCI_WRAPCOUNT, uintptr_t(lineCount - 1))
+            : 0;
+        if (sci(SCI_GETFIRSTVISIBLELINE) + sci(SCI_LINESONSCREEN) >= totalDisplay)
+            return;
+    }
     m_rbVpGeom = vp->geometry();
     m_rbPixel = true;
     vp->setAttribute(Qt::WA_OpaquePaintEvent, true);
@@ -794,12 +807,14 @@ void MainWindow::rubberPixelEnd(bool settle)
     m_rbExposeRect = QRect();
     m_rbPixelFrozen = false;
     if (!m_ed) { m_rbOffsetPx = 0; return; }
-    // Settle to the nearest whole line, so restoring the geometry snaps
-    // by at most half a line instead of up to a whole one.
-    if (settle && m_rbAccum >= 0.5) sci(SCI_LINESCROLL, 0, 1);
     QWidget *vp = m_ed->viewport();
     vp->setGeometry(m_rbVpGeom);
     vp->setAttribute(Qt::WA_OpaquePaintEvent, false);
+    // Settle to the nearest whole line, so restoring the geometry snaps
+    // by at most half a line instead of up to a whole one. After the
+    // geometry restore, so at the document end the settle scroll can
+    // reach the regular end position the taller viewport clamped away.
+    if (settle && m_rbAccum >= 0.5) sci(SCI_LINESCROLL, 0, 1);
     m_rbOffsetPx = 0;
     m_rbAccum = 0;
     vp->update();
@@ -817,12 +832,14 @@ void MainWindow::rubberApplySelection()
         ? (dir < 0 ? m_rbOffsetPx + m_rbLineH / 2
                    : m_rbOffsetPx + m_rbVpGeom.height() - 1 - m_rbLineH / 2)
         : (dir < 0 ? 0 : std::max(0, vp->height() - 1));
-    if (m_rbPixel && dir > 0) {
-        // Document end: the taller viewport counts one more line on screen,
-        // so at maximum scroll the last line sits in the hidden strip below
-        // the visible window and the midpoint rule picks the line above it.
-        // Aim at the last line's midpoint in the enlarged viewport instead;
-        // the x column is preserved.
+    if (dir > 0 && m_rbLineH > 0) {
+        // Document end: in pixel mode the taller viewport counts one more
+        // line on screen, so at maximum scroll the last line sits in the
+        // hidden strip below the visible window and the midpoint rule picks
+        // the line above it. In whole-line mode at the regular end position
+        // the bottom edge is the blank remainder under the last line, which
+        // would select to the document end regardless of x. Either way, aim
+        // at the last line's midpoint; the x column is preserved.
         const intptr_t lineCount = sci(SCI_GETLINECOUNT);
         const intptr_t firstVis = sci(SCI_GETFIRSTVISIBLELINE);
         if (lineCount > 0 && firstVis + sci(SCI_LINESONSCREEN) >= lineCount) {
@@ -898,12 +915,12 @@ bool MainWindow::rubberStep(double dt)
     double advance = 0;
     if (from < 3.0) advance += rubberSpeedAt(0.0) * (std::min(t, 3.0) - from);
     if (t > 3.0)    advance += rubberSpeedAt(3.0) * (t - std::max(from, 3.0));
+    if (m_rbPixelFrozen && dir == m_rbPixelFrozenDir) advance = 0;
+    else m_rbPixelFrozen = false;
     if (m_rbPixel) {
         // Signed fractional scroll position, kept in [0,1): scrolling up
         // crosses zero, which whole-line-scrolls up and leaves the
         // fraction near 1, i.e. the previous line mostly cropped at top.
-        if (m_rbPixelFrozen && dir == m_rbPixelFrozenDir) advance = 0;
-        else m_rbPixelFrozen = false;
         m_rbAccum += dir * advance;
     } else m_rbAccum += advance;
     const int whole = m_rbPixel ? int(std::floor(m_rbAccum + 1e-9))
@@ -915,9 +932,28 @@ bool MainWindow::rubberStep(double dt)
         sci(SCI_LINESCROLL, 0, m_rbPixel ? whole : dir * whole);
         const bool moved = sci(SCI_GETFIRSTVISIBLELINE) != before;
         needApply = needApply || moved;   // at the document end, nothing to redo
-        if (m_rbPixel && !moved) {
-            // Document end: freeze the fraction instead of oscillating
-            // half a line back and forth against the end stop.
+        if (!moved && dir > 0 && m_rbPixel) {
+            // Bottom end stop of the taller viewport, one line short of
+            // the regular end position: the blank remainder under the
+            // last line is still hidden in the strip below the visible
+            // window. The fraction is near a full line right now, so
+            // exiting pixel mode here is pixel-smooth: restore normal
+            // geometry and scroll the one extra line. The remainder
+            // appears during the drag, as with the scroll tab, and
+            // release has nothing left to snap.
+            m_rbPixel = false;
+            m_rbExposeRect = QRect();
+            m_rbOffsetPx = 0;
+            vp->setGeometry(m_rbVpGeom);
+            vp->setAttribute(Qt::WA_OpaquePaintEvent, false);
+            sci(SCI_LINESCROLL, 0, 1);
+            m_rbPixelFrozen = true;
+            m_rbPixelFrozenDir = dir;
+            m_rbAccum = 0;
+            needApply = true;
+        } else if (!moved) {
+            // End stop: freeze instead of oscillating against it or
+            // repainting the whole viewport every line interval.
             m_rbPixelFrozen = true;
             m_rbPixelFrozenDir = dir;
             m_rbAccum = 0;
