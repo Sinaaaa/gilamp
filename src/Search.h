@@ -13,6 +13,9 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QStyle>
+#include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
 #include <QVBoxLayout>
 #include <QVector>
 #include "ScrollStyle.h"
@@ -22,7 +25,9 @@ struct SearchOptions {
     bool regex = false, matchCase = false, wholeWord = false, wordStart = false, escapes = false;
 };
 
-struct SearchHit { int line = 0; int col = 0; int len = 0; QString text; };   // line 0-based, col/len in bytes
+// line 0-based, col/len in bytes in the original line; textCol/textLen are the
+// match range in characters within the trimmed display text (-1/0: not visible).
+struct SearchHit { int line = 0; int col = 0; int len = 0; QString text; int textCol = -1; int textLen = 0; };
 
 // Compact, non-modal find dialog. Enter in any field == "In Document" (the default button).
 // In Document closes the dialog; Next / Previous keep it open; Close just hides it.
@@ -146,6 +151,55 @@ private:
     QColor m_accent = Qt::white, m_highlight = Qt::gray, m_highlightedText = Qt::white;
 };
 
+// Result rows: default painting for background/selection/focus, then the row
+// text drawn in segments so the matched substring (item data UserRole+3/+4:
+// start/length in the displayed text) takes the theme's standout blue. On a
+// selected row the match keeps the highlighted-text colour, blue on the
+// highlight background would be unreadable.
+class SearchResultDelegate : public QStyledItemDelegate {
+public:
+    explicit SearchResultDelegate(QObject *parent = nullptr) : QStyledItemDelegate(parent) {}
+    void setMatchColor(const QColor &c) { m_match = c; }
+    void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem o(option);
+        initStyleOption(&o, index);
+        const QString text = o.text;
+        const int start = index.data(Qt::UserRole + 3).toInt();
+        const int len = index.data(Qt::UserRole + 4).toInt();
+        const bool selected = o.state.testFlag(QStyle::State_Selected);
+        const QColor base = o.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        // Background/selection/focus only: keep the text for layout and the
+        // focus rect, but paint it transparent; segments are drawn below.
+        o.palette.setColor(QPalette::Text, Qt::transparent);
+        o.palette.setColor(QPalette::HighlightedText, Qt::transparent);
+        const QWidget *w = o.widget;
+        QStyle *style = w ? w->style() : nullptr;
+        if (style) style->drawControl(QStyle::CE_ItemViewItem, &o, p, w);
+        const QRect textRect = style ? style->subElementRect(QStyle::SE_ItemViewItemText, &o, w) : o.rect;
+        p->save();
+        p->setClipRect(option.rect);
+        p->setFont(o.font);
+        const QFontMetrics fm(o.font);
+        const int baseline = textRect.y() + (textRect.height() + fm.ascent() - fm.descent()) / 2;
+        const auto draw = [&](const QString &s, int x, const QColor &c) {
+            if (!s.isEmpty()) { p->setPen(c); p->drawText(x, baseline, s); }
+            return x + fm.horizontalAdvance(s);
+        };
+        if (start < 0 || len <= 0 || start >= text.size()) {
+            draw(text, textRect.x(), base);
+        } else {
+            const int n = qMin(len, int(text.size()) - start);
+            int x = draw(text.left(start), textRect.x(), base);
+            x = draw(text.mid(start, n), x, selected ? base : m_match);
+            draw(text.mid(start + n), x, base);
+        }
+        p->restore();
+    }
+private:
+    QColor m_match = Qt::white;   // fallback only; set from the theme before the panel shows
+};
+
 // Bottom results bar: only ever created after the first "In Document" search.
 // One row per matching line, "line: text"; a tiny cross in the top-right corner closes it.
 class SearchResultsPanel : public QWidget {
@@ -154,6 +208,7 @@ public:
     explicit SearchResultsPanel(QWidget *parent) : QWidget(parent)
     {
         m_title = new QLabel(this);
+        m_title->setTextFormat(Qt::RichText);   // query coloured in renderTitle(), rest plain
         m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // long titles never widen the window
         m_close = new PanelCloseButton(this);
         m_close->setFixedSize(8, 10);   // exact size set in setScrollStyle, no tooltip
@@ -162,6 +217,8 @@ public:
         m_list->setUniformItemSizes(true);
         m_list->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         m_list->setTextElideMode(Qt::ElideNone);
+        m_delegate = new SearchResultDelegate(m_list);
+        m_list->setItemDelegate(m_delegate);
 
         m_head = new QHBoxLayout;
         m_head->setContentsMargins(6, 1, 0, 1); m_head->setSpacing(4);
@@ -185,8 +242,8 @@ public:
     // No minimum height: the splitter handle can squeeze the bar down to a sliver.
     QSize minimumSizeHint() const override { return QSize(0, 0); }
     QScrollBar *verticalScrollBar() const { return m_list->verticalScrollBar(); }
-    // Height that exactly fits the title plus every row (at least one row, so an
-    // empty/message panel still opens as a readable strip), for the current
+    // Height that exactly fits the title plus every row (no rows after a
+    // no-matches search, so just the title line), for the current
     // result count. The horizontal bar is 6 px in scrollbarCss(); reserve it
     // only when rows overflow sideways, otherwise it would sit over the last
     // row. Measure the new rows directly: the bar range can still describe the
@@ -197,12 +254,13 @@ public:
     {
         int rowH = m_list->count() ? m_list->sizeHintForRow(0) : 0;
         if (rowH <= 0) rowH = m_list->fontMetrics().height() + 2;
-        const int headH = m_title->sizeHint().height()
+        const int headH = qMax(m_title->sizeHint().height(), m_title->fontMetrics().height())
                         + m_head->contentsMargins().top() + m_head->contentsMargins().bottom();
-        const int rows = qMax(1, m_list->count());
+        const int rows = m_list->count();
         const int fit = headH + rows * rowH + 2 * m_list->frameWidth();
         if (fit >= cap) return fit;
-        const bool sideways = m_list->sizeHintForColumn(0) > m_list->width() - 2 * m_list->frameWidth();
+        const bool sideways = rows > 0
+            && m_list->sizeHintForColumn(0) > m_list->width() - 2 * m_list->frameWidth();
         return fit + (sideways ? 6 : 0);
     }
     // Vertical bar: editor style, theme colours, vertical thickness/min-length divisors from
@@ -224,9 +282,16 @@ public:
     }
     // Close cross: transparent with accent-coloured strokes normally; hover, same
     // effect as the menu titles: highlight background, highlighted text, square corners.
-    void setChromeStyle(const QColor &accent, const QColor &highlight, const QColor &highlightedText)
+    // The accent also colours the query in the title; match is the theme blue
+    // for the matched substring in each row. Re-render both on a theme change.
+    void setChromeStyle(const QColor &accent, const QColor &match,
+                        const QColor &highlight, const QColor &highlightedText)
     {
+        m_accent = accent;
+        m_delegate->setMatchColor(match);
         m_close->setColors(accent, highlight, highlightedText);
+        renderTitle();
+        m_list->viewport()->update();
     }
     // Take the close button out of the header and reparent it as an overlay (the splitter's
     // parent, never the splitter itself: a QSplitter adopts child widgets as panes),
@@ -245,34 +310,66 @@ public:
     {
         m_list->setUpdatesEnabled(false);
         m_list->clear();
-        if (badRegex)         m_title->setText(tr("Invalid regular expression"));
-        else if (hits.isEmpty()) m_title->setText(tr("\"%1\": no matches").arg(query) + note);
-        else m_title->setText(tr("\"%1\": %2 lines%3").arg(query).arg(hits.size())
-                                  .arg(truncated ? tr(" (list truncated)") : QString()) + note);
+        // No rows: hide the list entirely. Left visible, its minimum height
+        // makes the layout squeeze the title line to about half at the
+        // title-only panel height, cropping its bottom.
+        m_list->setVisible(!hits.isEmpty());
+        if (badRegex) {
+            m_titleHasQuery = false;
+            m_plainTitle = tr("Invalid regular expression");
+        } else {
+            // No matches: title line only, no placeholder row under it. The
+            // title stays as it is until the next search replaces it.
+            m_titleHasQuery = true;
+            m_titleQuery = query;
+            m_titleTail = hits.isEmpty() ? tr(": no matches") + note
+                                         : tr(": %1 lines%2").arg(hits.size())
+                                               .arg(truncated ? tr(" (list truncated)") : QString()) + note;
+        }
+        renderTitle();
         const int width = hits.isEmpty() ? 1 : QString::number(hits.last().line + 1).size();
         for (const SearchHit &h : hits) {
-            auto *it = new QListWidgetItem(QString::number(h.line + 1).rightJustified(width) + QStringLiteral(": ") + h.text);
+            const QString prefix = QString::number(h.line + 1).rightJustified(width) + QStringLiteral(": ");
+            auto *it = new QListWidgetItem(prefix + h.text);
             it->setData(Qt::UserRole, h.line); it->setData(Qt::UserRole + 1, h.col); it->setData(Qt::UserRole + 2, h.len);
+            it->setData(Qt::UserRole + 3, h.textCol >= 0 ? int(prefix.size()) + h.textCol : -1);
+            it->setData(Qt::UserRole + 4, h.textCol >= 0 ? h.textLen : 0);
             m_list->addItem(it);
-        }
-        if (hits.isEmpty() && !badRegex) {
-            auto *empty = new QListWidgetItem(tr("No search results yet."), m_list);
-            empty->setFlags(Qt::ItemIsEnabled);   // placeholder, not clickable
         }
         m_list->setUpdatesEnabled(true);
     }
     void setMessage(const QString &title, const QString &line)   // used by replace: no hit list, just a summary
     {
         m_list->clear();
-        m_title->setText(title);
+        m_list->show();   // may have been hidden by a no-matches search
+        m_titleHasQuery = false;
+        m_plainTitle = title;
+        renderTitle();
         m_list->addItem(line);
         m_list->item(0)->setFlags(Qt::ItemIsEnabled);              // not clickable
+    }
+private:
+    // Title is rich text only so the query can take the accent colour; the
+    // query and tail are escaped, so a query containing < or & shows literally.
+    void renderTitle()
+    {
+        if (!m_titleHasQuery) {
+            m_title->setText(m_plainTitle.toHtmlEscaped());
+            return;
+        }
+        m_title->setText(QStringLiteral("\"<span style=\"color:") + m_accent.name()
+                         + QStringLiteral("\">") + m_titleQuery.toHtmlEscaped()
+                         + QStringLiteral("</span>\"") + m_titleTail.toHtmlEscaped());
     }
 signals:
     void resultChosen(int line, int col, int len);
     void closeRequested();
 private:
     QLabel *m_title; PanelCloseButton *m_close; QListWidget *m_list; QHBoxLayout *m_head;
+    SearchResultDelegate *m_delegate;
+    QColor m_accent = Qt::white;   // fallback only; set from the theme before the panel shows
+    QString m_plainTitle, m_titleQuery, m_titleTail;
+    bool m_titleHasQuery = false;
 };
 
 // Compact find & replace dialog (Ctrl+H).

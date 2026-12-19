@@ -6,7 +6,7 @@
 namespace {
 
 const QString kName = QStringLiteral("searches");
-constexpr quint32 kMagic = 0x47534832;           // "GSH2" (v2 added the file path; older data is ignored): bump when the layout changes
+constexpr quint32 kMagic = 0x47534833;           // "GSH3" (v3 added the match range in the display text; older data is ignored): bump when the layout changes
 
 struct Raw {
     QString query, file;
@@ -20,7 +20,8 @@ QByteArray pack(const QVector<SearchHit> &hits)
     QByteArray b;
     QDataStream s(&b, QIODevice::WriteOnly);
     s.setVersion(QDataStream::Qt_5_15);
-    for (const SearchHit &h : hits) s << qint32(h.line) << qint32(h.col) << qint32(h.len) << h.text;
+    for (const SearchHit &h : hits) s << qint32(h.line) << qint32(h.col) << qint32(h.len) << h.text
+                                      << qint32(h.textCol) << qint32(h.textLen);
     return b;
 }
 
@@ -31,11 +32,11 @@ QVector<SearchHit> unpack(const QByteArray &b, int count)
     QDataStream s(b);
     s.setVersion(QDataStream::Qt_5_15);
     for (int i = 0; i < count; ++i) {
-        qint32 line = 0, col = 0, len = 0;
+        qint32 line = 0, col = 0, len = 0, textCol = -1, textLen = 0;
         SearchHit h;
-        s >> line >> col >> len >> h.text;
+        s >> line >> col >> len >> h.text >> textCol >> textLen;
         if (s.status() != QDataStream::Ok) break;
-        h.line = line; h.col = col; h.len = len;
+        h.line = line; h.col = col; h.len = len; h.textCol = textCol; h.textLen = textLen;
         hits.append(h);
     }
     return hits;

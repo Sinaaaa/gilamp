@@ -1443,11 +1443,14 @@ void MainWindow::applyStyles()
     const QString sbCss = scrollbarCss(m_theme);
     applyEditorScrollStyle(m_ed, m_theme, m_hInset, m_cfg);
     // Theme accent: its usual orange (Number colour, as the toast), not a fixed
-    // orange. Shared by the results drag pill and the unhovered close cross.
+    // orange. Shared by the results drag pill, the unhovered close cross and
+    // the query in the results title. Match colour: the theme's standout blue
+    // (Link colour), for the matched substring in each result row.
     const QColor accent = m_theme.syntax[Languages::Number];
+    const QColor match = m_theme.syntax[Languages::Link];
     if (auto *split = dynamic_cast<PillSplitter *>(m_split))
         split->setHandleStyle(bg, accent, m_cfg.hScrollThicknessDivisor, m_cfg.hScrollMaxLengthDivisor);
-    if (m_results) m_results->setChromeStyle(accent, m_theme.highlight, m_theme.highlightedText);
+    if (m_results) m_results->setChromeStyle(accent, match, m_theme.highlight, m_theme.highlightedText);
     if (m_results) m_results->setScrollStyle(sbCss, m_theme.editorBackground, m_theme.mid,
                                              m_theme.midlight, m_cfg.vScrollThicknessDivisor,
                                              2 * m_cfg.vScrollMinLengthDivisor);   // tiny bar: half the minimum tab length
@@ -2495,10 +2498,27 @@ void MainWindow::searchToResults(bool selectionOnly)
         const intptr_t ls = sci(SCI_POSITIONFROMLINE, line);
         QByteArray buf(int(sci(SCI_LINELENGTH, line)) + 1, '\0');
         sci(SCI_GETLINE, line, reinterpret_cast<intptr_t>(buf.data()));
-        QString text = QString::fromUtf8(buf.constData()).trimmed();
+        const QString raw = QString::fromUtf8(buf.constData());
+        QString text = raw.trimmed();
         if (text.size() > kMaxChars) text = text.left(kMaxChars) + QChar(0x2026);
         SearchHit h;
         h.line = int(line); h.col = int(s - ls); h.len = int(e - s); h.text = text;
+        // Match range within the trimmed display text, for colouring in the
+        // panel: byte offsets to characters, minus the trimmed leading space,
+        // clamped to what is actually shown (truncation ellipsis excluded).
+        {
+            int leading = 0;
+            while (leading < raw.size() && raw.at(leading).isSpace()) ++leading;
+            const int lineBytes = int(buf.size()) - 1;
+            const int colBytes = qBound(0, h.col, lineBytes);
+            const int lenBytes = qBound(0, h.len, lineBytes - colBytes);
+            h.textCol = QString::fromUtf8(buf.constData(), colBytes).size() - leading;
+            h.textLen = QString::fromUtf8(buf.constData() + colBytes, lenBytes).size();
+            if (h.textCol < 0) { h.textLen += h.textCol; h.textCol = 0; }
+            const int shown = qMin(int(text.size()), kMaxChars);
+            if (h.textCol >= shown || h.textLen <= 0) { h.textCol = -1; h.textLen = 0; }
+            else h.textLen = qMin(h.textLen, shown - h.textCol);
+        }
         hits.append(h);
 
         if (line + 1 >= lineCount) break;                    // one row per line: jump to the next line
@@ -2557,7 +2577,8 @@ void MainWindow::ensureResults()
     m_results->setScrollStyle(scrollbarCss(m_theme), m_theme.editorBackground, m_theme.mid,
                               m_theme.midlight, m_cfg.vScrollThicknessDivisor,
                               2 * m_cfg.vScrollMinLengthDivisor);   // tiny bar: half the minimum tab length
-    m_results->setChromeStyle(m_theme.syntax[Languages::Number], m_theme.highlight, m_theme.highlightedText);   // theme accent, as in applyStyles
+    m_results->setChromeStyle(m_theme.syntax[Languages::Number], m_theme.syntax[Languages::Link],
+                              m_theme.highlight, m_theme.highlightedText);   // theme accent + blue, as in applyStyles
     installScrollEdgeGrab();   // panel is created lazily, after applyStyles last ran
 }
 
@@ -2572,7 +2593,10 @@ void MainWindow::showResultsBar(int percent)
     // Recalculate on every search, even if the panel is already open or was
     // dragged to another height: match the new result count, capped at maxBar.
     const int bar = qMin(maxBar, m_results->contentHeight(maxBar));
-    m_split->setSizes({ h - bar, bar });
+    // Pane sizes plus the handle strip between them make up the splitter
+    // height: the editor pane gives up the handle width too, otherwise the
+    // panel comes up that much short (half the title line with no rows).
+    m_split->setSizes({ qMax(0, h - m_split->handleWidth() - bar), bar });
     positionResultsClose(m_split, m_results);
     QTimer::singleShot(0, this, [this]{ positionResultsClose(m_split, m_results); });   // handle geometry settles
 }
