@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 #include <QMainWindow>
+#include <QPoint>
 #include "Config.h"
 #include "Theme.h"
 #include "SearchHistory.h"   // brings in Search.h (SearchHit)
@@ -108,8 +109,12 @@ private:
     void installScrollEdgeGrab(); // expand handle hit-test to full bar width (stylesheet leaves a dead outer column)
     void setScrollCursorOverride(bool on); // arrow override while pointer is geometrically over a scrollbar
     void refreshScrollCursor();            // deferred geometry re-check after resize/activation
+    void rubberStart(const QPoint &pos);
     void rubberStop();
     void rubberTick();
+    void rubberSchedule();              // wake exactly when the next line is due (or next frame, if faster)
+    void rubberApplySelection();        // selection end onto the edge line, under the mouse x
+    double rubberSpeedAt(double t) const;
     void setExternallyModified(bool on);
     void watchCurrentPath();
     void onFileChanged(const QString &path);
@@ -124,7 +129,13 @@ private:
     QElapsedTimer m_rbClock;
     bool   m_rbDown = false;
     bool   m_rbScrolling = false;
-    double m_rbAccum = 0, m_rbLastT = 0;
+    double m_rbAccum = 0, m_rbLastT = 0;   // fractional lines carried over; last integration time (s)
+    QPoint m_rbMouse;                      // last pointer pos in viewport coords (may be outside vertically)
+    bool   m_rbMouseDirty = false;         // pointer x changed since the selection end was applied
+    bool   m_rbFastSel = false;            // single stream selection: extend via SETSELECTIONNCARET (see rubberTick)
+    intptr_t m_rbLastPos = -1;             // last caret pos applied while rubberbanding
+    intptr_t m_rbIdleStyling = 0;          // idle-styling mode paused during the drag, restored on stop
+    double m_rbFrameInterval = 1.0 / 60, m_rbNextFrameT = 0;   // refresh-rate frame grid (s, clock-relative)
     int    m_hInset = 0;
     bool   m_vScrollDragging = false;  // edge-grab: we are driving the vertical bar ourselves
     int    m_vScrollDragOffset = 0;    // mouse y minus handle top at press

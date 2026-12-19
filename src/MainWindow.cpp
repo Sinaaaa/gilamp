@@ -29,6 +29,7 @@
 #include <QIcon>
 #include <QThread>
 #include <QWindow>
+#include <QScreen>
 #include <atomic>
 #include <memory>
 #include <QLabel>
@@ -250,7 +251,7 @@ void MainWindow::initEditor()
     updateLineMargin(true);
     m_rbTimer = new QTimer(this);
     m_rbTimer->setTimerType(Qt::PreciseTimer);
-    m_rbTimer->setInterval(16);
+    m_rbTimer->setSingleShot(true);   // rubberSchedule() arms it for the exact next deadline
     connect(m_rbTimer, &QTimer::timeout, this, &MainWindow::rubberTick);
     connect(m_ed, &ScintillaEditBase::savePointChanged, this, [this](bool){ updateTitle(); });
     connect(m_ed, &ScintillaEditBase::linesAdded, this, [this]{ updateLineMargin(); });
@@ -384,6 +385,9 @@ void MainWindow::setupMargins()
     // Style the visible part first, the rest in the background: instant first paint, but
     // fold levels for the whole file are known shortly after opening.
     sci(SCI_SETIDLESTYLING, SC_IDLESTYLING_AFTERVISIBLE);
+    // Cache one page of line layouts. Extending a selection invalidates the whole visible
+    // selection, so drag-select repainting re-lays-out every visible line per step without this.
+    sci(SCI_SETLAYOUTCACHE, SC_CACHE_PAGE);
 
     m_ed->installEventFilter(this);
     m_ed->viewport()->installEventFilter(this);
@@ -425,10 +429,14 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             if (!m_rbDown || !(me->buttons() & Qt::LeftButton)) break;
             const int y = int(me->position().y());
             if (y < 0 || y >= m_ed->viewport()->height()) {    // dragging beyond the top/bottom edge
-                if (!m_rbScrolling) {
-                    m_rbScrolling = true; m_rbAccum = 0; m_rbLastT = 0;
-                    m_rbClock.start();
-                    m_rbTimer->start();
+                const QPoint pos(int(me->position().x()), y);
+                if (!m_rbScrolling) rubberStart(pos);
+                else {
+                    if (pos.x() != m_rbMouse.x() && !m_rbMouseDirty) {
+                        m_rbMouseDirty = true;   // selection column follows x, applied at frame rate
+                        m_rbMouse = pos;
+                        rubberSchedule();
+                    } else m_rbMouse = pos;
                 }
                 return true;    // swallow: Scintilla's own autoscroll depends on mouse distance and moves in whole-line jumps
             }
@@ -594,7 +602,8 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         case QEvent::MouseButtonRelease: {
             const auto *me = static_cast<QMouseEvent *>(e);
             const QPointF gp = me->globalPosition();
-            updateEdgeHover(gp, me->buttons(), et == QEvent::MouseButtonPress);
+            if (!m_rbScrolling || et != QEvent::MouseMove)   // pointer is outside the viewport; bars aren't hovered
+                updateEdgeHover(gp, me->buttons(), et == QEvent::MouseButtonPress);
 
             if (et == QEvent::MouseButtonPress || et == QEvent::MouseButtonDblClick) {
                 if (me->button() != Qt::LeftButton) break;
@@ -645,10 +654,98 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
     return QMainWindow::eventFilter(o, e);
 }
 
+double MainWindow::rubberSpeedAt(double t) const
+{
+    const double s = std::max(1.0, double(m_cfg.rubberSpeed));
+    return t < 3.0 ? s : s * std::max(1.0, m_cfg.rubberMultiplier);
+}
+
+void MainWindow::rubberStart(const QPoint &pos)
+{
+    if (!m_ed || m_rbScrolling) return;
+    m_rbScrolling = true;
+    m_rbMouse = pos;
+    m_rbMouseDirty = false;
+    m_rbAccum = 0;
+    m_rbLastT = 0;
+    m_rbClock.start();
+
+    double refresh = 60.0;
+    if (QWindow *w = windowHandle(); w && w->screen()) refresh = w->screen()->refreshRate();
+    if (!(refresh >= 24.0 && refresh <= 360.0)) refresh = 60.0;
+    m_rbFrameInterval = 1.0 / refresh;
+    m_rbNextFrameT = m_rbFrameInterval;
+
+    // Fast path for the common case (one stream selection): SCI_SETCURRENTPOS claims the
+    // primary selection on every call, copying the whole selected text each line step, so
+    // cost grows with the selection. SCI_SETSELECTIONNCARET moves the same caret without
+    // claiming; rubberStop() does one final SETCURRENTPOS to claim it once. Rectangular and
+    // line selections need SETCURRENTPOS semantics, so they keep the old path.
+    m_rbFastSel = sci(SCI_GETSELECTIONS) == 1
+               && sci(SCI_GETSELECTIONMODE) == SC_SEL_STREAM
+               && !sci(SCI_SELECTIONISRECTANGLE);
+    m_rbLastPos = sci(SCI_GETCURRENTPOS);
+
+    // Background styling beyond the visible area competes for the same frame budget while
+    // dragging (worst in the first seconds after opening/jumping). Pause it; visible lines
+    // are still styled synchronously as they scroll in.
+    m_rbIdleStyling = sci(SCI_GETIDLESTYLING);
+    if (m_rbIdleStyling != SC_IDLESTYLING_NONE) sci(SCI_SETIDLESTYLING, SC_IDLESTYLING_NONE);
+
+    rubberApplySelection();   // snap the selection end to the edge line now, don't wait a line interval
+    rubberSchedule();
+}
+
 void MainWindow::rubberStop()
 {
-    m_rbScrolling = false;
     if (m_rbTimer) m_rbTimer->stop();
+    if (!m_rbScrolling) return;
+    m_rbScrolling = false;
+    m_rbMouseDirty = false;
+    if (!m_ed) { m_rbFastSel = false; m_rbLastPos = -1; return; }
+    if (m_rbIdleStyling != SC_IDLESTYLING_NONE)
+        sci(SCI_SETIDLESTYLING, uintptr_t(m_rbIdleStyling));
+    if (m_rbFastSel && m_rbLastPos >= 0)
+        sci(SCI_SETCURRENTPOS, uintptr_t(m_rbLastPos));   // claim primary selection once, reset caret state
+    m_rbFastSel = false;
+    m_rbLastPos = -1;
+}
+
+// Wake when the next whole line is due, not on a fixed tick: a 16 ms tick quantizes
+// 20 lines/s to alternating 48/64 ms steps and 30 lines/s to 32/48 ms, which reads as
+// jank even though the average rate is right. Above the refresh rate, wake per frame
+// and batch the lines due, so a fast gear 2 costs one repaint per frame, not per line.
+void MainWindow::rubberSchedule()
+{
+    if (!m_ed || !m_rbScrolling || !m_rbTimer) return;
+    const double now = m_rbClock.nsecsElapsed() / 1e9;
+    const double speed = rubberSpeedAt(now);
+    double wake;
+    if (m_rbAccum >= 1.0 - 1e-9) wake = now;
+    else if (now < 3.0) {   // next line may fall either side of the gear change
+        const double byGear = m_rbAccum + speed * (3.0 - now);
+        wake = byGear >= 1.0 ? now + (1.0 - m_rbAccum) / speed
+                             : 3.0 + (1.0 - byGear) / rubberSpeedAt(3.0);
+    } else wake = now + (1.0 - m_rbAccum) / speed;
+    if (speed > 1.0 / m_rbFrameInterval) wake = std::max(wake, m_rbNextFrameT);
+    if (m_rbMouseDirty) wake = std::min(wake, std::max(now, m_rbNextFrameT));
+    const int ms = wake <= now ? 0 : int(std::ceil((wake - now) * 1000.0));
+    m_rbTimer->start(std::max(0, ms));
+}
+
+void MainWindow::rubberApplySelection()
+{
+    QWidget *vp = m_ed->viewport();
+    const int dir = m_rbMouse.y() < 0 ? -1 : 1;
+    const int x = std::clamp(m_rbMouse.x(), 0, std::max(0, vp->width() - 1));
+    const int y = dir < 0 ? 0 : std::max(0, vp->height() - 1);
+    const intptr_t pos = sci(SCI_POSITIONFROMPOINT, uintptr_t(x), y);
+    if (pos != m_rbLastPos) {
+        if (m_rbFastSel) sci(SCI_SETSELECTIONNCARET, 0, pos);   // main selection is the only one (checked at start)
+        else sci(SCI_SETCURRENTPOS, uintptr_t(pos));            // keeps the anchor, extends the selection
+        m_rbLastPos = pos;
+    }
+    m_rbMouseDirty = false;
 }
 
 // Two speeds only: speed 1 (lines/s) until the scroll has run for 3 s, then speed 1 * multiplier.
@@ -659,23 +756,28 @@ void MainWindow::rubberTick()
     if (!m_ed || !m_rbScrolling) { rubberStop(); return; }
     if (!(QGuiApplication::mouseButtons() & Qt::LeftButton)) { rubberStop(); m_rbDown = false; return; }
     QWidget *vp = m_ed->viewport();
-    const QPoint p = vp->mapFromGlobal(QCursor::pos());
+    const QPoint p = m_rbMouse;   // event position, not QCursor::pos() (clamped/stale at the surface edge on Wayland)
     if (p.y() >= 0 && p.y() < vp->height()) { rubberStop(); return; }
     const int dir = p.y() < 0 ? -1 : 1;
 
-    const double t = m_rbClock.elapsed() / 1000.0;
-    const double dt = std::min(t - m_rbLastT, 0.1);            // a stalled UI must not cause a big jump
+    const double t = m_rbClock.nsecsElapsed() / 1e9;
+    const double from = std::max(m_rbLastT, t - 0.1);   // a stalled UI must not cause a big jump
+    if (from < 3.0) m_rbAccum += rubberSpeedAt(0.0) * (std::min(t, 3.0) - from);
+    if (t > 3.0)    m_rbAccum += rubberSpeedAt(3.0) * (t - std::max(from, 3.0));
     m_rbLastT = t;
-    const double speed = t < 3.0 ? m_cfg.rubberSpeed : m_cfg.rubberSpeed * m_cfg.rubberMultiplier;
-    m_rbAccum += dir * speed * dt;
-    const int whole = int(m_rbAccum);                          // truncates toward zero
-    if (whole != 0) { m_rbAccum -= whole; sci(SCI_LINESCROLL, 0, whole); }
+    const int whole = int(m_rbAccum + 1e-9);   // epsilon: a hair under 1.0 must not re-arm a 0 ms timer
+    bool needApply = m_rbMouseDirty;
+    if (whole > 0) {
+        m_rbAccum -= whole;
+        const intptr_t before = sci(SCI_GETFIRSTVISIBLELINE);
+        sci(SCI_LINESCROLL, 0, dir * whole);
+        needApply = needApply || sci(SCI_GETFIRSTVISIBLELINE) != before;   // at the document end, nothing to redo
+    }
 
-    // keep the selection end on the edge line, under the mouse's x
-    const int x = std::clamp(p.x(), 0, std::max(0, vp->width() - 1));
-    const int y = dir < 0 ? 0 : std::max(0, vp->height() - 1);
-    const intptr_t pos = sci(SCI_POSITIONFROMPOINT, x, y);
-    if (pos != sci(SCI_GETCURRENTPOS)) sci(SCI_SETCURRENTPOS, pos);   // keeps the anchor, extends the selection
+    if (needApply) rubberApplySelection();
+
+    while (m_rbNextFrameT <= t) m_rbNextFrameT += m_rbFrameInterval;
+    rubberSchedule();
 }
 
 static intptr_t bgr(const QColor &c) { return c.red() | (c.green() << 8) | (c.blue() << 16); }
