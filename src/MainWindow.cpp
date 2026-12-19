@@ -1097,6 +1097,39 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
         if (toks[i].role == 0
                 && ctxInList(toks[i - 1].text, "class interface enum struct union namespace protocol trait object extension record type impl module package"))
             classNames.push_back(toks[i].text);
+    if (mode == CtxLua) {
+        // Lua has no class keyword: a class is a Capitalized table, defined as
+        // `local Session = { ... }` (or via setmetatable), and often declared
+        // in a `---@class Session` annotation inside a comment, where the token
+        // scan cannot see it. Collect both, so the definition site and plain
+        // references (`__index = Session`) take the class colour and italic,
+        // not just contextual uses (Session{...}, Session:method()).
+        for (size_t i = 0; i < toks.size(); ++i) {
+            const CtxToken &tok = toks[i];
+            if (tok.role != 0 || !ctxCapitalized(tok.text) || tok.nextChar != '=')
+                continue;
+            const bool localDecl = i > 0 && toks[i - 1].text == "local";
+            if (!localDecl && !tok.lineStart)
+                continue;
+            const int eol = int(text.indexOf('\n', tok.relEnd));
+            const std::string_view rest(text.constData() + tok.relEnd,
+                                        size_t((eol < 0 ? text.size() : eol) - tok.relEnd));
+            const size_t eq = rest.find('=');
+            if (eq == std::string_view::npos) continue;
+            size_t p = eq + 1;
+            while (p < rest.size() && (rest[p] == ' ' || rest[p] == '\t')) ++p;
+            if (p < rest.size() && (rest[p] == '{' || rest.substr(p, 12) == "setmetatable"))
+                classNames.push_back(tok.text);
+        }
+        for (int pos = int(text.indexOf("@class ")); pos >= 0;
+             pos = int(text.indexOf("@class ", pos + 7))) {
+            int p = pos + 7;
+            while (p < n && (s[p] == ' ' || s[p] == '\t')) ++p;
+            int q = p;
+            while (q < n && ctxIsIdentChar((unsigned char)s[q])) ++q;
+            if (q > p) classNames.push_back(std::string_view(s + p, size_t(q - p)));
+        }
+    }
 
     struct CtxRange { intptr_t pos, len; int kind; };
     std::vector<CtxRange> ranges;
