@@ -1,7 +1,7 @@
 # GiLamp
 
 This app is largely inspired by Geany, based on Scintilla just the same, but my app is much more limited, It's not a full IDE.
-GiLamp = `Geany` in Lamp (yes, I know my naming sense is not amazing)
+GiLamp = Geany in Lamp (yes, I know my naming sense is not amazing)
 
 The things I like in Geany are there, the things I don't are not + much better performance in some respects. Such as my vibecoded app's rubber band select scrolling the view just doesn't lag, Geany on the other hand gets very laggy if you try this in a larger file, like 10k lines. (I've done most of my stress testing with the 100k line pacman.conf)
 
