@@ -21,6 +21,7 @@ void Config::load()
     theme = s.value(QStringLiteral("Theme/theme"), theme).toString();
     rubberSpeed = qBound(1, s.value(QStringLiteral("Scroll/rubberbandSpeed"), rubberSpeed).toInt(), 500);
     rubberMultiplier = qBound(1.0, s.value(QStringLiteral("Scroll/rubberbandMultiplier"), rubberMultiplier).toDouble(), 20.0);
+    rubberFps = qBound(24, s.value(QStringLiteral("Scroll/rubberbandFrameRate"), rubberFps).toInt(), 240);
     vScrollThicknessDivisor = qBound(60, s.value(QStringLiteral("Scroll/verticalHandleThicknessDivisor"), vScrollThicknessDivisor).toInt(), 1080);
     hScrollThicknessDivisor = qBound(60, s.value(QStringLiteral("Scroll/horizontalHandleThicknessDivisor"), hScrollThicknessDivisor).toInt(), 1080);
     hScrollMaxLengthDivisor = qBound(4, s.value(QStringLiteral("Scroll/horizontalHandleMaxLengthDivisor"), hScrollMaxLengthDivisor).toInt(), 192);
@@ -51,6 +52,7 @@ void Config::save() const
     s.setValue(QStringLiteral("Theme/theme"), theme);
     s.setValue(QStringLiteral("Scroll/rubberbandSpeed"), rubberSpeed);
     s.setValue(QStringLiteral("Scroll/rubberbandMultiplier"), rubberMultiplier);
+    s.setValue(QStringLiteral("Scroll/rubberbandFrameRate"), rubberFps);
     s.setValue(QStringLiteral("Scroll/verticalHandleThicknessDivisor"), vScrollThicknessDivisor);
     s.setValue(QStringLiteral("Scroll/horizontalHandleThicknessDivisor"), hScrollThicknessDivisor);
     s.setValue(QStringLiteral("Scroll/horizontalHandleMaxLengthDivisor"), hScrollMaxLengthDivisor);

@@ -9,6 +9,7 @@ struct Config {
     QString theme = QStringLiteral("Tokyo Night Storm");
     int     rubberSpeed = 20;          // rubberband (drag-select) auto-scroll, lines per second
     double  rubberMultiplier = 3.0;    // speed factor once the scroll has run for 3 seconds
+    int     rubberFps = 120;           // rubberband render frame rate
     int     vScrollThicknessDivisor = 240;   // vertical painted tab = round(screen width / this), lower = thicker
     int     hScrollThicknessDivisor = 270;   // horizontal painted tab = round(screen height / this), lower = thicker
     int     hScrollMaxLengthDivisor = 48;    // bottom painted tab max length = screen width / this, lower = longer

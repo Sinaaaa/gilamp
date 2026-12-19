@@ -18,6 +18,7 @@
 #include <QKeyEvent>
 #include <QMimeData>
 #include <cstring>
+#include <cstdio>
 
 #include <QAction>
 #include <QCloseEvent>
@@ -53,6 +54,7 @@
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QMouseEvent>
+#include <QCoreApplication>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -249,10 +251,10 @@ void MainWindow::initEditor()
     setupMargins();
     applyStyles();
     updateLineMargin(true);
-    m_rbTimer = new QTimer(this);
-    m_rbTimer->setTimerType(Qt::PreciseTimer);
-    m_rbTimer->setSingleShot(true);   // rubberSchedule() arms it for the exact next deadline
-    connect(m_rbTimer, &QTimer::timeout, this, &MainWindow::rubberTick);
+    m_rbRenderTimer = new QTimer(this);
+    m_rbRenderTimer->setTimerType(Qt::PreciseTimer);
+    m_rbRenderTimer->setSingleShot(true);   // rubberRenderSchedule() arms it for the exact next deadline
+    connect(m_rbRenderTimer, &QTimer::timeout, this, &MainWindow::rubberRenderTick);
     connect(m_ed, &ScintillaEditBase::savePointChanged, this, [this](bool){ updateTitle(); });
     connect(m_ed, &ScintillaEditBase::linesAdded, this, [this]{ updateLineMargin(); });
     if (QScrollBar *vsb = m_ed->verticalScrollBar())
@@ -413,7 +415,18 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         showEditorMenu(static_cast<QContextMenuEvent *>(e));
         return true;
     }
-    if (m_ed && (o == m_ed || o == m_ed->viewport()) && e->type() == QEvent::Resize) syncHScrollInset();
+    if (m_ed && (o == m_ed || o == m_ed->viewport()) && e->type() == QEvent::Resize) {
+        if (m_rbPixel && o == m_ed->viewport()) {
+            // The taller viewport changes the scrollbar range, which queues
+            // a relayout that would reset the viewport geometry. Re-assert
+            // the shifted geometry synchronously, before it can present.
+            QWidget *vp = m_ed->viewport();
+            const QRect want(m_rbVpGeom.x(), m_rbVpGeom.y() - m_rbOffsetPx,
+                             m_rbVpGeom.width(), m_rbVpGeom.height() + m_rbLineH);
+            if (vp->geometry() != want) vp->setGeometry(want);
+        }
+        syncHScrollInset();
+    }
     if (m_ed && o == m_ed->viewport()) {
         switch (e->type()) {
         case QEvent::MouseButtonPress:
@@ -427,25 +440,46 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         case QEvent::MouseMove: {
             const auto *me = static_cast<QMouseEvent *>(e);
             if (!m_rbDown || !(me->buttons() & Qt::LeftButton)) break;
-            const int y = int(me->position().y());
-            if (y < 0 || y >= m_ed->viewport()->height()) {    // dragging beyond the top/bottom edge
+            // Pixel mode shifts the viewport up by m_rbOffsetPx, so event y is
+            // offset from visible-area y; judge and store in visible coords.
+            const int y = int(me->position().y()) - (m_rbPixel ? m_rbOffsetPx : 0);
+            const int visibleH = m_rbPixel ? m_rbVpGeom.height()
+                                           : m_ed->viewport()->height();
+            if (y < 0 || y >= visibleH) {    // dragging beyond the top/bottom edge
                 const QPoint pos(int(me->position().x()), y);
                 if (!m_rbScrolling) rubberStart(pos);
                 else {
                     if (pos.x() != m_rbMouse.x() && !m_rbMouseDirty) {
-                        m_rbMouseDirty = true;   // selection column follows x, applied at frame rate
+                        m_rbMouseDirty = true;   // selection column follows x, applied at the next render
                         m_rbMouse = pos;
-                        rubberSchedule();
                     } else m_rbMouse = pos;
                 }
                 return true;    // swallow: Scintilla's own autoscroll depends on mouse distance and moves in whole-line jumps
             }
-            if (m_rbScrolling) rubberStop();                   // back inside: Scintilla drives the selection again
+            if (m_rbScrolling) {                               // back inside: Scintilla drives the selection again
+                const bool wasPixel = m_rbPixel;
+                rubberStop();
+                if (wasPixel) return true;   // this move's y is in shifted coords; the next one is clean
+            }
             break;
         }
-        case QEvent::MouseButtonRelease:
+        case QEvent::MouseButtonRelease: {
+            const bool wasPixel = m_rbPixel;
+            const int offset = m_rbOffsetPx;
             rubberStop(); m_rbDown = false;
+            if (wasPixel) {
+                // Re-send with y corrected to unshifted coords, so Scintilla's
+                // button-up ends the selection on the intended line.
+                const auto *me = static_cast<QMouseEvent *>(e);
+                QMouseEvent corrected(me->type(),
+                    QPointF(me->position().x(), me->position().y() - offset),
+                    me->globalPosition(), me->button(), me->buttons(),
+                    me->modifiers());
+                QCoreApplication::sendEvent(m_ed->viewport(), &corrected);
+                return true;
+            }
             break;
+        }
         default: break;
         }
     }
@@ -667,14 +701,9 @@ void MainWindow::rubberStart(const QPoint &pos)
     m_rbMouse = pos;
     m_rbMouseDirty = false;
     m_rbAccum = 0;
-    m_rbLastT = 0;
     m_rbClock.start();
-
-    double refresh = 60.0;
-    if (QWindow *w = windowHandle(); w && w->screen()) refresh = w->screen()->refreshRate();
-    if (!(refresh >= 24.0 && refresh <= 360.0)) refresh = 60.0;
-    m_rbFrameInterval = 1.0 / refresh;
-    m_rbNextFrameT = m_rbFrameInterval;
+    m_ed->setProperty("gilampSuppressRecolour", true);
+    rubberPixelBegin();
 
     // Fast path for the common case (one stream selection): SCI_SETCURRENTPOS claims the
     // primary selection on every call, copying the whole selected text each line step, so
@@ -693,44 +722,87 @@ void MainWindow::rubberStart(const QPoint &pos)
     if (m_rbIdleStyling != SC_IDLESTYLING_NONE) sci(SCI_SETIDLESTYLING, SC_IDLESTYLING_NONE);
 
     rubberApplySelection();   // snap the selection end to the edge line now, don't wait a line interval
-    rubberSchedule();
+    rubberCommitFrame(true);
+    rubberRenderSchedule();
 }
 
 void MainWindow::rubberStop()
 {
-    if (m_rbTimer) m_rbTimer->stop();
+    if (m_rbRenderTimer) m_rbRenderTimer->stop();
     if (!m_rbScrolling) return;
     m_rbScrolling = false;
     m_rbMouseDirty = false;
+    const bool wasPixel = m_rbPixel;
+    rubberPixelEnd(true);      // restore viewport geometry before the final claim/repaint
     if (!m_ed) { m_rbFastSel = false; m_rbLastPos = -1; return; }
     if (m_rbIdleStyling != SC_IDLESTYLING_NONE)
         sci(SCI_SETIDLESTYLING, uintptr_t(m_rbIdleStyling));
     if (m_rbFastSel && m_rbLastPos >= 0)
         sci(SCI_SETCURRENTPOS, uintptr_t(m_rbLastPos));   // claim primary selection once, reset caret state
+    // At the document end the caret line sat in the taller viewport's hidden
+    // strip; with normal geometry restored it may be below the visible area.
+    if (wasPixel && m_rbLastPos >= 0
+            && sci(SCI_LINEFROMPOSITION, uintptr_t(m_rbLastPos)) >= sci(SCI_GETLINECOUNT) - 1)
+        sci(SCI_SCROLLCARET);
     m_rbFastSel = false;
     m_rbLastPos = -1;
+    m_ed->setProperty("gilampSuppressRecolour", false);
+    scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });
 }
 
-// Wake when the next whole line is due, not on a fixed tick: a 16 ms tick quantizes
-// 20 lines/s to alternating 48/64 ms steps and 30 lines/s to 32/48 ms, which reads as
-// jank even though the average rate is right. Above the refresh rate, wake per frame
-// and batch the lines due, so a fast gear 2 costs one repaint per frame, not per line.
-void MainWindow::rubberSchedule()
+// Pixel-accurate presentation: Scintilla scrolls in whole lines, but the
+// viewport widget can sit at any pixel offset. Make it one line taller for
+// the drag and shift it up by the fractional part of the scroll position;
+// the scroll area and raised scrollbars crop the top and bottom, so the
+// in-between lines move pixel-accurately and the edge lines are
+// cropped/revealed a pixel at a time. WA_OpaquePaintEvent enables Qt's
+// accelerated move (backing-store blit + exposed strip), so a pure offset
+// change does not repaint the whole viewport.
+//
+// Rendering runs on a precise deadline timer at the configured frame rate
+// (default 120 fps), not on vsync frame callbacks: the compositor presents
+// at refresh rate and samples this stream, and fresher buffers beat
+// vsync-locked increments. If pixel setup fails, the same timer drives
+// whole-line steps instead.
+void MainWindow::rubberPixelBegin()
 {
-    if (!m_ed || !m_rbScrolling || !m_rbTimer) return;
-    const double now = m_rbClock.nsecsElapsed() / 1e9;
-    const double speed = rubberSpeedAt(now);
-    double wake;
-    if (m_rbAccum >= 1.0 - 1e-9) wake = now;
-    else if (now < 3.0) {   // next line may fall either side of the gear change
-        const double byGear = m_rbAccum + speed * (3.0 - now);
-        wake = byGear >= 1.0 ? now + (1.0 - m_rbAccum) / speed
-                             : 3.0 + (1.0 - byGear) / rubberSpeedAt(3.0);
-    } else wake = now + (1.0 - m_rbAccum) / speed;
-    if (speed > 1.0 / m_rbFrameInterval) wake = std::max(wake, m_rbNextFrameT);
-    if (m_rbMouseDirty) wake = std::min(wake, std::max(now, m_rbNextFrameT));
-    const int ms = wake <= now ? 0 : int(std::ceil((wake - now) * 1000.0));
-    m_rbTimer->start(std::max(0, ms));
+    m_rbPixel = false;
+    m_rbExposeRect = QRect();
+    m_rbOffsetPx = 0;
+    m_rbPixelFrozen = false;
+    const int fps = std::clamp(m_cfg.rubberFps, 24, 240);
+    m_rbRenderInterval = 1.0 / fps;
+    m_rbNextRenderT = m_rbRenderInterval;
+    if (!m_ed) return;
+    QWidget *vp = m_ed->viewport();
+    m_rbLineH = int(sci(SCI_TEXTHEIGHT, 0));
+    if (m_rbLineH <= 0) return;
+    m_rbVpGeom = vp->geometry();
+    m_rbPixel = true;
+    vp->setAttribute(Qt::WA_OpaquePaintEvent, true);
+    vp->setGeometry(m_rbVpGeom.x(), m_rbVpGeom.y(),
+                    m_rbVpGeom.width(), m_rbVpGeom.height() + m_rbLineH);
+    if (QWidget *sb = m_ed->verticalScrollBar()) sb->raise();
+    if (QWidget *sb = m_ed->horizontalScrollBar()) sb->raise();
+    if (QWidget *corner = m_ed->cornerWidget()) corner->raise();
+}
+
+void MainWindow::rubberPixelEnd(bool settle)
+{
+    if (!m_rbPixel) return;
+    m_rbPixel = false;
+    m_rbExposeRect = QRect();
+    m_rbPixelFrozen = false;
+    if (!m_ed) { m_rbOffsetPx = 0; return; }
+    // Settle to the nearest whole line, so restoring the geometry snaps
+    // by at most half a line instead of up to a whole one.
+    if (settle && m_rbAccum >= 0.5) sci(SCI_LINESCROLL, 0, 1);
+    QWidget *vp = m_ed->viewport();
+    vp->setGeometry(m_rbVpGeom);
+    vp->setAttribute(Qt::WA_OpaquePaintEvent, false);
+    m_rbOffsetPx = 0;
+    m_rbAccum = 0;
+    vp->update();
 }
 
 void MainWindow::rubberApplySelection()
@@ -738,7 +810,27 @@ void MainWindow::rubberApplySelection()
     QWidget *vp = m_ed->viewport();
     const int dir = m_rbMouse.y() < 0 ? -1 : 1;
     const int x = std::clamp(m_rbMouse.x(), 0, std::max(0, vp->width() - 1));
-    const int y = dir < 0 ? 0 : std::max(0, vp->height() - 1);
+    // Pixel mode: the visible window is [offset, offset + visibleH) in
+    // viewport coords. Midpoint rule: the incoming line is selected once
+    // half of it has crossed the edge.
+    int y = m_rbPixel
+        ? (dir < 0 ? m_rbOffsetPx + m_rbLineH / 2
+                   : m_rbOffsetPx + m_rbVpGeom.height() - 1 - m_rbLineH / 2)
+        : (dir < 0 ? 0 : std::max(0, vp->height() - 1));
+    if (m_rbPixel && dir > 0) {
+        // Document end: the taller viewport counts one more line on screen,
+        // so at maximum scroll the last line sits in the hidden strip below
+        // the visible window and the midpoint rule picks the line above it.
+        // Aim at the last line's midpoint in the enlarged viewport instead;
+        // the x column is preserved.
+        const intptr_t lineCount = sci(SCI_GETLINECOUNT);
+        const intptr_t firstVis = sci(SCI_GETFIRSTVISIBLELINE);
+        if (lineCount > 0 && firstVis + sci(SCI_LINESONSCREEN) >= lineCount) {
+            const intptr_t lastVis = sci(SCI_VISIBLEFROMDOCLINE, uintptr_t(lineCount - 1));
+            const int rel = int(lastVis - firstVis);
+            if (rel >= 0) y = rel * m_rbLineH + m_rbLineH / 2;
+        }
+    }
     const intptr_t pos = sci(SCI_POSITIONFROMPOINT, uintptr_t(x), y);
     if (pos != m_rbLastPos) {
         if (m_rbFastSel) sci(SCI_SETSELECTIONNCARET, 0, pos);   // main selection is the only one (checked at start)
@@ -748,36 +840,113 @@ void MainWindow::rubberApplySelection()
     m_rbMouseDirty = false;
 }
 
-// Two speeds only: speed 1 (lines/s) until the scroll has run for 3 s, then speed 1 * multiplier.
-// Mouse distance and mouse speed are ignored on purpose. Scintilla scrolls in whole lines, so
-// "smooth" here means a steady, evenly paced rate (fractional lines are carried over between ticks).
-void MainWindow::rubberTick()
+// Paint synchronously so each render commits a buffer immediately; the
+// compositor samples the stream at refresh rate.
+//
+// full: the step dirtied the viewport anyway (whole line, selection
+// change). Otherwise repaint only the strip the viewport move exposed:
+// the move's own dirty region spans the full height (exposed strip plus
+// scrollbar-overlapped strip) and Scintilla paints by bounding rect, so
+// rubberStep suppresses that invalidation and we paint the strip here.
+void MainWindow::rubberCommitFrame(bool full)
 {
-    if (!m_ed || !m_rbScrolling) { rubberStop(); return; }
-    if (!(QGuiApplication::mouseButtons() & Qt::LeftButton)) { rubberStop(); m_rbDown = false; return; }
+    if (!m_ed) return;
+    QWidget *vp = m_ed->viewport();
+    if (full) vp->repaint(vp->rect());
+    else if (!m_rbExposeRect.isEmpty()) vp->repaint(m_rbExposeRect);
+    else vp->repaint(0, m_rbPixel ? m_rbOffsetPx : 0, 1, 1);   // 1x1 must sit inside the visible window
+    m_rbExposeRect = QRect();
+}
+
+void MainWindow::rubberRenderSchedule()
+{
+    if (!m_rbScrolling || !m_rbRenderTimer) return;
+    const double now = m_rbClock.nsecsElapsed() / 1e9;
+    if (m_rbNextRenderT <= now)   // stalled: restart the grid, never burst catch-up renders
+        m_rbNextRenderT = now + m_rbRenderInterval;
+    const int ms = int(std::ceil((m_rbNextRenderT - now) * 1000.0));
+    m_rbRenderTimer->start(std::max(1, ms));
+}
+
+void MainWindow::rubberRenderTick()
+{
+    if (!m_ed || !m_rbScrolling) return;
+    m_rbNextRenderT += m_rbRenderInterval;   // deadline grid: timer jitter does not accumulate
+    const bool painted = rubberStep(m_rbRenderInterval);
+    if (m_rbScrolling) {
+        rubberCommitFrame(painted);
+        rubberRenderSchedule();
+    }
+}
+
+// Two speeds only: speed 1 (lines/s) until the scroll has run for 3 s, then speed 1 * multiplier.
+// Mouse distance and mouse speed are ignored on purpose. Each render integrates exactly one
+// nominal frame interval, so cadence is locked to the render grid and timer jitter cannot
+// phase-slip the line steps; a stalled UI slows the scroll briefly instead of jumping.
+bool MainWindow::rubberStep(double dt)
+{
+    if (!m_ed || !m_rbScrolling) { rubberStop(); return false; }
+    if (!(QGuiApplication::mouseButtons() & Qt::LeftButton)) { rubberStop(); m_rbDown = false; return false; }
     QWidget *vp = m_ed->viewport();
     const QPoint p = m_rbMouse;   // event position, not QCursor::pos() (clamped/stale at the surface edge on Wayland)
-    if (p.y() >= 0 && p.y() < vp->height()) { rubberStop(); return; }
+    const int visibleH = m_rbPixel ? m_rbVpGeom.height() : vp->height();
+    if (p.y() >= 0 && p.y() < visibleH) { rubberStop(); return false; }
     const int dir = p.y() < 0 ? -1 : 1;
 
     const double t = m_rbClock.nsecsElapsed() / 1e9;
-    const double from = std::max(m_rbLastT, t - 0.1);   // a stalled UI must not cause a big jump
-    if (from < 3.0) m_rbAccum += rubberSpeedAt(0.0) * (std::min(t, 3.0) - from);
-    if (t > 3.0)    m_rbAccum += rubberSpeedAt(3.0) * (t - std::max(from, 3.0));
-    m_rbLastT = t;
-    const int whole = int(m_rbAccum + 1e-9);   // epsilon: a hair under 1.0 must not re-arm a 0 ms timer
+    const double from = t - dt;
+    double advance = 0;
+    if (from < 3.0) advance += rubberSpeedAt(0.0) * (std::min(t, 3.0) - from);
+    if (t > 3.0)    advance += rubberSpeedAt(3.0) * (t - std::max(from, 3.0));
+    if (m_rbPixel) {
+        // Signed fractional scroll position, kept in [0,1): scrolling up
+        // crosses zero, which whole-line-scrolls up and leaves the
+        // fraction near 1, i.e. the previous line mostly cropped at top.
+        if (m_rbPixelFrozen && dir == m_rbPixelFrozenDir) advance = 0;
+        else m_rbPixelFrozen = false;
+        m_rbAccum += dir * advance;
+    } else m_rbAccum += advance;
+    const int whole = m_rbPixel ? int(std::floor(m_rbAccum + 1e-9))
+                                : int(m_rbAccum + 1e-9);   // epsilon: a hair under 1.0 must not re-arm a 0 ms timer
     bool needApply = m_rbMouseDirty;
-    if (whole > 0) {
+    if (whole != 0) {
         m_rbAccum -= whole;
         const intptr_t before = sci(SCI_GETFIRSTVISIBLELINE);
-        sci(SCI_LINESCROLL, 0, dir * whole);
-        needApply = needApply || sci(SCI_GETFIRSTVISIBLELINE) != before;   // at the document end, nothing to redo
+        sci(SCI_LINESCROLL, 0, m_rbPixel ? whole : dir * whole);
+        const bool moved = sci(SCI_GETFIRSTVISIBLELINE) != before;
+        needApply = needApply || moved;   // at the document end, nothing to redo
+        if (m_rbPixel && !moved) {
+            // Document end: freeze the fraction instead of oscillating
+            // half a line back and forth against the end stop.
+            m_rbPixelFrozen = true;
+            m_rbPixelFrozenDir = dir;
+            m_rbAccum = 0;
+        }
     }
 
-    if (needApply) rubberApplySelection();
+    bool selectionChanged = false;
+    if (m_rbPixel) {
+        const int offset = int(std::lround(m_rbAccum * m_rbLineH));
+        if (offset != m_rbOffsetPx) {
+            const int dy = offset - m_rbOffsetPx;   // >0: move up, expose bottom strip
+            m_rbOffsetPx = offset;
+            // Suppress the move invalidation: its dirty region spans the
+            // full height (exposed strip + scrollbar-overlapped strip),
+            // and Scintilla paints by bounding rect. The backing-store
+            // blit still happens; rubberCommitFrame repaints the strip.
+            m_rbExposeRect = dy > 0
+                ? QRect(0, vp->height() - dy, vp->width(), dy)
+                : QRect(0, 0, vp->width(), -dy);
+            vp->setUpdatesEnabled(false);
+            vp->move(m_rbVpGeom.x(), m_rbVpGeom.y() - offset);
+            vp->setUpdatesEnabled(true);
+        }
+        const intptr_t posBefore = m_rbLastPos;
+        rubberApplySelection();   // every render: the midpoint rule decides
+        selectionChanged = m_rbLastPos != posBefore;
+    } else if (needApply) rubberApplySelection();
 
-    while (m_rbNextFrameT <= t) m_rbNextFrameT += m_rbFrameInterval;
-    rubberSchedule();
+    return whole != 0 || needApply || selectionChanged;
 }
 
 static intptr_t bgr(const QColor &c) { return c.red() | (c.green() << 8) | (c.blue() << 16); }
@@ -1107,6 +1276,7 @@ static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteA
 static void scheduleRecolour(QObject *context, ScintillaEditBase *ed, int delayMs, std::function<void()> run)
 {
     if (!context || !ed) return;
+    if (ed->property("gilampSuppressRecolour").toBool()) return;   // rubberband drag: recolour once on stop, not 25x/s
     if (ed->property("gilampRecolourPending").toBool()) return;   // coalesce: the pending run reads current state
     ed->setProperty("gilampRecolourPending", true);
     QTimer::singleShot(delayMs, context, [ed, run = std::move(run)]{

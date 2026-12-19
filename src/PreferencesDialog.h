@@ -29,7 +29,7 @@ private:
     QSpinBox *m_searchHeight;
     QComboBox *m_theme;
     QCheckBox *m_hotSwap;
-    QSpinBox *m_rbSpeed; QDoubleSpinBox *m_rbMult;
+    QSpinBox *m_rbSpeed; QDoubleSpinBox *m_rbMult; QSpinBox *m_rbFps;
     QList<class QLabel *> m_headings;
     int m_contentWidth = 0;   // settings content width, for the minimum-width calculation
     QSpinBox *m_vThickDivisor; QSpinBox *m_hThickDivisor;

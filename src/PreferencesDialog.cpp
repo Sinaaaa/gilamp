@@ -141,6 +141,9 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_rbMult = new QDoubleSpinBox(this); m_rbMult->setRange(1.0, 20.0); m_rbMult->setSingleStep(0.5);
     m_rbMult->setDecimals(1); m_rbMult->setSuffix(tr("x")); m_rbMult->setValue(cfg.rubberMultiplier);
     m_rbMult->setToolTip(tr("Applied after the view has been auto-scrolling for 3 seconds"));
+    m_rbFps = new QSpinBox(this); m_rbFps->setRange(24, 240); m_rbFps->setSuffix(tr(" fps"));
+    m_rbFps->setValue(cfg.rubberFps);
+    m_rbFps->setToolTip(tr("How often the view is redrawn while rubberband scrolling. Higher is smoother and costs more CPU. Default 120"));
     m_vThickDivisor = new QSpinBox(this); m_vThickDivisor->setRange(60, 1080); m_vThickDivisor->setSingleStep(5);
     m_vThickDivisor->setValue(cfg.vScrollThicknessDivisor);
     m_vThickDivisor->setToolTip(tr("Vertical tab thickness is round(screen width / divisor). Lower is thicker. Default 240"));
@@ -167,6 +170,7 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     auto *scrollForm = new QFormLayout;
     scrollForm->addRow(tr("Rubberband scrolling speed:"), m_rbSpeed);
     scrollForm->addRow(tr("Rubberband S. speed multiplier:"), m_rbMult);
+    scrollForm->addRow(tr("Rubberband frame rate:"), m_rbFps);
     scrollForm->addRow(tr("Vertical tab thickness divisor:"), m_vThickDivisor);
     scrollForm->addRow(tr("Horizontal tab thickness divisor:"), m_hThickDivisor);
     scrollForm->addRow(tr("Horizontal tab max length divisor:"), m_hMaxLengthDivisor);
@@ -228,7 +232,7 @@ void PreferencesDialog::apply(Config &cfg) const
     cfg.searchFontFamily = m_searchFont->currentFont().family(); cfg.searchFontSize = m_searchSize->value();
     cfg.searchHeightPct = m_searchHeight->value();
     cfg.theme = m_theme->currentText(); cfg.hotSwap = m_hotSwap->isChecked();
-    cfg.rubberSpeed = m_rbSpeed->value(); cfg.rubberMultiplier = m_rbMult->value();
+    cfg.rubberSpeed = m_rbSpeed->value(); cfg.rubberMultiplier = m_rbMult->value(); cfg.rubberFps = m_rbFps->value();
     cfg.vScrollThicknessDivisor = m_vThickDivisor->value(); cfg.hScrollThicknessDivisor = m_hThickDivisor->value();
     cfg.hScrollMaxLengthDivisor = m_hMaxLengthDivisor->value(); cfg.vScrollMinLengthDivisor = m_vMinLengthDivisor->value();
 }

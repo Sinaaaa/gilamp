@@ -111,9 +111,13 @@ private:
     void refreshScrollCursor();            // deferred geometry re-check after resize/activation
     void rubberStart(const QPoint &pos);
     void rubberStop();
-    void rubberTick();
-    void rubberSchedule();              // wake exactly when the next line is due (or next frame, if faster)
     void rubberApplySelection();        // selection end onto the edge line, under the mouse x
+    bool rubberStep(double dt);         // integrate one render interval + scroll + apply; true if it painted
+    void rubberCommitFrame(bool full);  // synchronous paint: full viewport, exposed strip, or 1x1
+    void rubberPixelBegin();            // taller, pixel-shifted viewport for the drag
+    void rubberPixelEnd(bool settle);   // restore viewport geometry, settle to nearest line
+    void rubberRenderTick();            // deadline-timer render at the configured frame rate
+    void rubberRenderSchedule();        // arm the render deadline timer
     double rubberSpeedAt(double t) const;
     void setExternallyModified(bool on);
     void watchCurrentPath();
@@ -125,17 +129,25 @@ private:
     const Languages::Lang *m_lang = nullptr;
     int     m_lastNeeded = -1;
     static constexpr int kFoldWidth = 16;
-    QTimer *m_rbTimer = nullptr;
+    QTimer *m_rbRenderTimer = nullptr; // precise deadline timer for renders
     QElapsedTimer m_rbClock;
     bool   m_rbDown = false;
     bool   m_rbScrolling = false;
-    double m_rbAccum = 0, m_rbLastT = 0;   // fractional lines carried over; last integration time (s)
-    QPoint m_rbMouse;                      // last pointer pos in viewport coords (may be outside vertically)
-    bool   m_rbMouseDirty = false;         // pointer x changed since the selection end was applied
-    bool   m_rbFastSel = false;            // single stream selection: extend via SETSELECTIONNCARET (see rubberTick)
-    intptr_t m_rbLastPos = -1;             // last caret pos applied while rubberbanding
-    intptr_t m_rbIdleStyling = 0;          // idle-styling mode paused during the drag, restored on stop
-    double m_rbFrameInterval = 1.0 / 60, m_rbNextFrameT = 0;   // refresh-rate frame grid (s, clock-relative)
+    double m_rbAccum = 0;              // fractional lines carried over
+    QPoint m_rbMouse;                  // last pointer pos in viewport coords (may be outside vertically)
+    bool   m_rbMouseDirty = false;     // pointer x changed since the selection end was applied
+    bool   m_rbFastSel = false;        // single stream selection: extend via SETSELECTIONNCARET (see rubberStart)
+    intptr_t m_rbLastPos = -1;         // last caret pos applied while rubberbanding
+    intptr_t m_rbIdleStyling = 0;      // idle-styling mode paused during the drag, restored on stop
+    bool   m_rbPixel = false;          // fractional scroll position rendered as viewport offset
+    int    m_rbLineH = 0;              // line height in pixels, for the offset
+    int    m_rbOffsetPx = 0;           // current viewport shift up, in pixels
+    QRect  m_rbVpGeom;                 // viewport geometry before the pixel shift
+    bool   m_rbPixelFrozen = false;    // at the document end: fraction frozen, no oscillation
+    int    m_rbPixelFrozenDir = 0;
+    double m_rbRenderInterval = 1.0 / 120;   // seconds between renders (configured frame rate)
+    double m_rbNextRenderT = 0;              // next render deadline (s, clock-relative)
+    QRect  m_rbExposeRect;             // strip exposed by the last viewport move
     int    m_hInset = 0;
     bool   m_vScrollDragging = false;  // edge-grab: we are driving the vertical bar ourselves
     int    m_vScrollDragOffset = 0;    // mouse y minus handle top at press
