@@ -1,6 +1,9 @@
 #include "PreferencesDialog.h"
 #include "ScrollStyle.h"
+#include <QAbstractItemView>
 #include <QAbstractSpinBox>
+#include <QApplication>
+#include <QScreen>
 #include <QDialogButtonBox>
 #include <QPushButton>
 #include <QWheelEvent>
@@ -13,6 +16,45 @@
 #include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QVBoxLayout>
+namespace {
+// Theme drop-down: never shows more than kThemeRows rows at once, in any widget style. Qt's own
+// setMaxVisibleItems() is ignored by popup-style combos (Fusion), which would open a 34-row
+// list, so after Qt opens the popup this trims it and re-anchors it under the box. The rest is
+// reached with the up/down arrows at the list ends, the wheel, or the keyboard.
+constexpr int kThemeRows = 12;
+
+class ThemeComboBox : public QComboBox {
+public:
+    using QComboBox::QComboBox;
+    void showPopup() override
+    {
+        QComboBox::showPopup();
+        if (count() <= kThemeRows) return;
+        QAbstractItemView *v = view();
+        QWidget *pop = v->window();                       // the popup container
+        const int rowH = v->sizeHintForRow(0);
+        if (rowH <= 0) return;
+        // Fusion-style popups reserve a strip for up/down scroll arrows; leave room for both so a
+        // full kThemeRows rows are always visible. Frame = whatever is not list and not arrows.
+        int arrowH = 0, shownArrowH = 0;
+        for (QWidget *w : pop->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (QLatin1String(w->metaObject()->className()) != QLatin1String("QComboBoxPrivateScroller")) continue;
+            arrowH = qMax(arrowH, w->sizeHint().height());
+            if (w->isVisible()) shownArrowH += w->height();
+        }
+        const int frame = pop->height() - v->viewport()->height() - shownArrowH;
+        const int h = kThemeRows * rowH + frame + 2 * arrowH;
+        if (pop->height() <= h) return;                   // already short enough (list-style combos)
+        const QRect avail = (screen() ? screen() : QGuiApplication::primaryScreen())->availableGeometry();
+        QPoint tl = mapToGlobal(QPoint(0, height()));     // just below the box ...
+        if (tl.y() + h > avail.bottom()) tl = mapToGlobal(QPoint(0, 0)) - QPoint(0, h);   // ... or above it
+        tl.setY(qBound(avail.top(), tl.y(), qMax(avail.top(), avail.bottom() - h)));
+        pop->setGeometry(QRect(tl, QSize(pop->width(), h)));
+        v->scrollTo(model()->index(currentIndex(), modelColumn()), QAbstractItemView::PositionAtCenter);
+    }
+};
+} // namespace
+
 PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDialog(parent)
 {
     setWindowTitle(tr("Preferences"));
@@ -47,8 +89,9 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_vMinLengthDivisor = new QSpinBox(this); m_vMinLengthDivisor->setRange(4, 192);
     m_vMinLengthDivisor->setValue(cfg.vScrollMinLengthDivisor);
     m_vMinLengthDivisor->setToolTip(tr("Right tab painted length is never less than screen height / divisor. Lower forces a longer tab. Default 27"));
-    m_theme = new QComboBox(this);
+    m_theme = new ThemeComboBox(this);
     m_theme->addItems(Theme::names());
+    m_theme->setMaxVisibleItems(kThemeRows);   // list-style combos; popup-style ones are trimmed in ThemeComboBox
     m_theme->setCurrentText(cfg.theme);
     auto *textForm = new QFormLayout; textForm->addRow(tr("Font:"), m_font); textForm->addRow(tr("Size:"), m_size);
     auto *gutterForm = new QFormLayout; gutterForm->addRow(tr("Font:"), m_gutterFont);
@@ -96,6 +139,7 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     outer->addWidget(buttons);
 
     // Values change only via keyboard, the little arrows or the popup list: never by the wheel.
+    // The one exception is the theme list while its popup is open (see eventFilter).
     for (auto *w : findChildren<QAbstractSpinBox *>()) w->installEventFilter(this);
     for (auto *w : findChildren<QComboBox *>()) w->installEventFilter(this);
 }
@@ -103,6 +147,8 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
 bool PreferencesDialog::eventFilter(QObject *o, QEvent *e)
 {
     if (e->type() == QEvent::Wheel && (qobject_cast<QAbstractSpinBox *>(o) || qobject_cast<QComboBox *>(o))) {
+        // Closed spin/combo boxes never react to the wheel. An OPEN theme list is not affected:
+        // Qt delivers its wheel events to the popup, not to this box, so it scrolls normally.
         e->ignore();      // not for this widget: it propagates up so the scroll area scrolls instead
         return true;
     }

@@ -19,7 +19,7 @@ public:
 signals:
     void applyRequested();   // Apply button: same work as OK, dialog stays open
 protected:
-    bool eventFilter(QObject *o, QEvent *e) override;   // swallows the mouse wheel on spin/combo boxes
+    bool eventFilter(QObject *o, QEvent *e) override;   // swallows the wheel on spin/combo boxes, except the open theme list
 private:
     QFontComboBox *m_font; QSpinBox *m_size;
     QFontComboBox *m_gutterFont; QSpinBox *m_gutterSize;

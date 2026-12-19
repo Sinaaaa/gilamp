@@ -422,6 +422,174 @@ static Theme makeRosePine()
     t.fontStyle[Heading] = FsBold;
     return t;
 }
+// ---------------------------------------------------------------------------------------------
+// Themes ported from their official VS Code definitions (Monokai: a community port, see its row).
+// One row per theme; every colour is an opaque hex resolved from the source theme (translucent
+// colours were blended over the editor background). Row layout:
+//   ui[14]   window windowText base alternateBase text button buttonText highlight highlightedText
+//            mid midlight dark shadow link
+//   ed[9]    background foreground caret selection selectionText lineNumber lineNumberBackground
+//            fold foldBackground
+//   syn[22]  one colour per Languages::Cat, in enum order
+//   fs[22]   font style per Languages::Cat: 0 none, 1 bold, 2 italic, 3 both
+// Sources / licences: ayu, One Dark Pro, One Monokai, Cobalt2, Noctis, GitHub and Monokai (subtheme)
+// are MIT; Bluloco Dark is LGPL-3.0. Credit the authors in your about/licence notice.
+// ---------------------------------------------------------------------------------------------
+namespace {
+struct Spec {
+    const char *name;
+    const char *ui[14];
+    const char *ed[9];
+    const char *syn[Languages::CatCount];
+    int fs[Languages::CatCount];
+};
+
+const Spec kPorted[] = {
+    // ayu-theme/vscode-ayu 1.6.0, ayu-dark.json
+    { "Ayu Dark",
+      { "#10141c", "#bfbdb6", "#10141c", "#0d1017", "#bfbdb6", "#0d1017", "#bfbdb6", "#1e242f", "#bfbdb6", "#2e3542", "#3d4555", "#0d1017", "#000000", "#e6b450" },
+      { "#10141c", "#bfbdb6", "#e6b450", "#193155", "#bfbdb6", "#41495a", "#10141c", "#41495a", "#10141c" },
+      { "#bfbdb6", "#5a6673", "#ff8f40", "#ffb454", "#59c2ff", "#ffb454", "#aad94c", "#aad94c", "#d2a6ff", "#d2a6ff", "#39bae6", "#39bae6", "#ffb454", "#ff8f40", "#f29668", "#f07178", "#39bae6", "#95e6cb", "#95e6cb", "#39bae6", "#d95757", "#aad94c" },
+      { 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
+    // ayu-theme/vscode-ayu 1.6.0, ayu-mirage.json
+    { "Ayu Mirage",
+      { "#242936", "#cccac2", "#242936", "#1f2430", "#cccac2", "#1f2430", "#cccac2", "#2d3445", "#cccac2", "#444b5a", "#535b6c", "#1f2430", "#000000", "#ffcc66" },
+      { "#242936", "#cccac2", "#ffcc66", "#2b4768", "#cccac2", "#4b5362", "#242936", "#4b5362", "#242936" },
+      { "#cccac2", "#6e7c8f", "#ffa659", "#ffcd66", "#73d0ff", "#ffcd66", "#d5ff80", "#d5ff80", "#dfbfff", "#dfbfff", "#5ccfe6", "#5ccfe6", "#ffcd66", "#ffa659", "#f29e74", "#f28779", "#5ccfe6", "#95e6cb", "#95e6cb", "#5ccfe6", "#ff6666", "#d5ff80" },
+      { 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
+    // ayu-theme/vscode-ayu 1.6.0, ayu-light.json
+    { "Ayu Light",
+      { "#fcfcfc", "#5c6166", "#fcfcfc", "#f8f9fa", "#5c6166", "#f8f9fa", "#5c6166", "#e8eaed", "#5c6166", "#ccd1d7", "#b4bbc5", "#f8f9fa", "#000000", "#f29718" },
+      { "#fcfcfc", "#5c6166", "#f29718", "#d7e4f6", "#5c6166", "#ccd1d7", "#fcfcfc", "#ccd1d7", "#fcfcfc" },
+      { "#5c6166", "#adaeb1", "#fa8532", "#eba400", "#22a4e6", "#eba400", "#86b300", "#86b300", "#a37acc", "#a37acc", "#55b4d4", "#55b4d4", "#eba400", "#fa8532", "#f2a191", "#f07171", "#55b4d4", "#4cbf99", "#4cbf99", "#55b4d4", "#e65050", "#86b300" },
+      { 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
+    // primer/github-vscode-theme 6.7.0 (62134a7), built dark-default.json (primitives 11.10.1); app name "GitHub Dark"
+    { "GitHub Dark",
+      { "#0d1117", "#f0f6fc", "#0d1117", "#010409", "#f0f6fc", "#010409", "#f0f6fc", "#23282f", "#f0f6fc", "#272c33", "#2d3138", "#0d1117", "#000000", "#4493f8" },
+      { "#0d1117", "#f0f6fc", "#4493f8", "#1e4273", "#f0f6fc", "#9198a1", "#0d1117", "#9198a1", "#0d1117" },
+      { "#f0f6fc", "#9198a1", "#ff7b72", "#d2a8ff", "#ffa657", "#79c0ff", "#a5d6ff", "#a5d6ff", "#79c0ff", "#79c0ff", "#79c0ff", "#7ee787", "#79c0ff", "#ff7b72", "#ff7b72", "#d2a8ff", "#79c0ff", "#ff7b72", "#a5d6ff", "#4493f8", "#f85149", "#79c0ff" },
+      { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 } },
+    // Binaryify/OneDark-Pro 3.20.7, OneDark-Pro.json
+    { "One Dark Pro",
+      { "#282c34", "#abb2bf", "#282c34", "#21252b", "#abb2bf", "#21252b", "#abb2bf", "#2c313a", "#d7dae0", "#363c47", "#414855", "#282c34", "#000000", "#61afef" },
+      { "#282c34", "#abb2bf", "#528bff", "#404859", "#abb2bf", "#495162", "#282c34", "#495162", "#282c34" },
+      { "#abb2bf", "#7f848e", "#c678dd", "#61afef", "#e5c07b", "#d19a66", "#98c379", "#98c379", "#d19a66", "#d19a66", "#abb2bf", "#e06c75", "#d19a66", "#c678dd", "#abb2bf", "#56b6c2", "#e5c07b", "#56b6c2", "#e06c75", "#61afef", "#c24038", "#e06c75" },
+      { 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+    // uloco/theme-bluloco-dark 3.10.1, bluloco-dark-color-theme.json (LGPL-3.0)
+    { "Bluloco Dark",
+      { "#282c34", "#abb2bf", "#282c34", "#22252a", "#abb2bf", "#22252a", "#abb2bf", "#2b72c9", "#abb2bf", "#343a44", "#404754", "#2d333d", "#000000", "#3691ff" },
+      { "#282c34", "#abb2bf", "#ffcc00", "#1c4670", "#abb2bf", "#636d83", "#282c34", "#636d83", "#282c34" },
+      { "#abb2bf", "#636d83", "#10b1fe", "#3fc56b", "#ff6480", "#ff936a", "#f9c859", "#f9c859", "#ff78f8", "#10b1fe", "#ce9887", "#3691ff", "#ff936a", "#10b1fe", "#7a82da", "#3fc56b", "#10b1fe", "#ff936a", "#f9c859", "#3691ff", "#fc2f52", "#f9c859" },
+      { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+    // wesbos/cobalt2-vscode 2.4.3, cobalt2.json
+    { "Cobalt2",
+      { "#193549", "#ffffff", "#193549", "#15232d", "#ffffff", "#15232d", "#ffffff", "#193549", "#aaaaaa", "#38586f", "#3b6f91", "#122738", "#000000", "#0088ff" },
+      { "#193549", "#ffffff", "#ffc600", "#0050a4", "#ffffff", "#aaaaaa", "#162f42", "#aaaaaa", "#162f42" },
+      { "#ffffff", "#0088ff", "#ff9d00", "#ffc600", "#ffc600", "#ffc600", "#a5ff90", "#a5ff90", "#ff628c", "#ff628c", "#80ffbb", "#9effff", "#ffc600", "#9effff", "#ff9d00", "#ff9d00", "#fb94ff", "#ff628c", "#a5ff90", "#0088ff", "#f44542", "#ffc600" },
+      { 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+    // azemoh/vscode-one-monokai 1.3.0, OneMonokai-color-theme.json (+ included Classic file)
+    { "One Monokai",
+      { "#282c34", "#abb2bf", "#282c34", "#21252b", "#abb2bf", "#21252b", "#abb2bf", "#2c313a", "#d7dae0", "#3b414d", "#414855", "#2f333d", "#000000", "#61afef" },
+      { "#282c34", "#abb2bf", "#f8f8f0", "#4b5263", "#abb2bf", "#495162", "#282c34", "#495162", "#282c34" },
+      { "#abb2bf", "#676f7d", "#e06c75", "#98c379", "#61afef", "#98c379", "#e5c07b", "#e5c07b", "#c678dd", "#56b6c2", "#56b6c2", "#e06c75", "#98c379", "#e06c75", "#e06c75", "#98c379", "#e06c75", "#56b6c2", "#e5c07b", "#61afef", "#f8f8f0", "#abb2bf" },
+      { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+    // liviuschera/noctis 10.43.3, noctis.json
+    { "Noctis",
+      { "#052529", "#b2cacd", "#052529", "#041d20", "#b2cacd", "#041d20", "#b2cacd", "#0e6671", "#ebfdff", "#294b50", "#0c545d", "#052529", "#000000", "#40d4e7" },
+      { "#052529", "#b2cacd", "#85efff", "#0a464d", "#b2cacd", "#4e6b6e", "#052529", "#4e6b6e", "#052529" },
+      { "#b2cacd", "#5b858b", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+    // liviuschera/noctis 10.43.3, azureus.json
+    { "Noctis Azureus",
+      { "#07273b", "#becfda", "#07273b", "#062132", "#becfda", "#062132", "#becfda", "#0c3f5f", "#ebf7ff", "#063c5d", "#054974", "#07273b", "#000000", "#49ace9" },
+      { "#07273b", "#becfda", "#b3e2ff", "#0c4264", "#becfda", "#4d6c80", "#07273b", "#4d6c80", "#07273b" },
+      { "#becfda", "#5988a6", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+    // liviuschera/noctis 10.43.3, bordo.json
+    { "Noctis Bordo",
+      { "#322a2d", "#cbbec2", "#322a2d", "#2c2528", "#cbbec2", "#2c2528", "#cbbec2", "#4b2c37", "#edebff", "#573541", "#633848", "#322a2d", "#000000", "#f18eb0" },
+      { "#322a2d", "#cbbec2", "#ffb3cd", "#544349", "#cbbec2", "#715b63", "#322a2d", "#715b63", "#322a2d" },
+      { "#cbbec2", "#8b747c", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+    // liviuschera/noctis 10.43.3, hibernus.json
+    { "Noctis Hibernus",
+      { "#f4f6f6", "#005661", "#f4f6f6", "#e7f2f3", "#005661", "#e7f2f3", "#005661", "#b6e1e7", "#005661", "#c3d2d3", "#96d2da", "#f4f6f6", "#000000", "#00c6e0" },
+      { "#f4f6f6", "#005661", "#0092a8", "#d3edf1", "#005661", "#a0abac", "#f4f6f6", "#a0abac", "#f4f6f6" },
+      { "#005661", "#8ca6a6", "#ff5792", "#0095a8", "#b3694d", "#a88c00", "#00b368", "#00b368", "#5842ff", "#5842ff", "#0095a8", "#e64100", "#00bdd6", "#ff5792", "#ff5792", "#00bdd6", "#e64100", "#0094f0", "#00b368", "#00bdd6", "#ff530f", "#ff5792" },
+      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+    // liviuschera/noctis 10.43.3, lilac.json
+    { "Noctis Lilac",
+      { "#f2f1f8", "#0c006b", "#f2f1f8", "#edecf8", "#0c006b", "#edecf8", "#0c006b", "#bcb6e7", "#0c006b", "#c1ced5", "#c0b9f3", "#f2f1f8", "#000000", "#00c6e0" },
+      { "#f2f1f8", "#0c006b", "#5c49e9", "#d5d1f2", "#0c006b", "#9d9ab1", "#f2f1f8", "#9d9ab1", "#f2f1f8" },
+      { "#0c006b", "#9995b7", "#ff5792", "#0095a8", "#b3694d", "#a88c00", "#00b368", "#00b368", "#5842ff", "#5842ff", "#0095a8", "#e64100", "#00bdd6", "#ff5792", "#ff5792", "#00bdd6", "#e64100", "#0094f0", "#00b368", "#00bdd6", "#ff530f", "#ff5792" },
+      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+    // liviuschera/noctis 10.43.3, lux.json
+    { "Noctis Lux",
+      { "#fef8ec", "#005661", "#fef8ec", "#f9f1e1", "#005661", "#f9f1e1", "#005661", "#b6e1e7", "#005661", "#c9d3cd", "#9cd3d4", "#fef8ec", "#000000", "#00c6e0" },
+      { "#fef8ec", "#005661", "#0092a8", "#d8eeec", "#005661", "#a0abac", "#fef8ec", "#a0abac", "#fef8ec" },
+      { "#005661", "#8ca6a6", "#ff5792", "#0095a8", "#b3694d", "#a88c00", "#00b368", "#00b368", "#5842ff", "#5842ff", "#0095a8", "#e64100", "#00bdd6", "#ff5792", "#ff5792", "#00bdd6", "#e64100", "#0094f0", "#00b368", "#00bdd6", "#ff530f", "#ff5792" },
+      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+    // liviuschera/noctis 10.43.3, minimus.json
+    { "Noctis Minimus",
+      { "#1b2932", "#c5cdd3", "#1b2932", "#17232b", "#c5cdd3", "#17232b", "#c5cdd3", "#2c414e", "#ebf7ff", "#223a49", "#274659", "#1b2932", "#000000", "#5998c0" },
+      { "#1b2932", "#c5cdd3", "#b3d2e6", "#2a404d", "#c5cdd3", "#5d6e79", "#1b2932", "#5d6e79", "#1b2932" },
+      { "#c5cdd3", "#5e7887", "#c88da2", "#3f848d", "#be856f", "#a88c00", "#72c09f", "#72c09f", "#7068b1", "#7068b1", "#3f848d", "#c37455", "#72b7c0", "#c88da2", "#c88da2", "#72b7c0", "#c37455", "#5998c0", "#72c09f", "#72b7c0", "#b16a4e", "#c88da2" },
+      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+    // liviuschera/noctis 10.43.3, obscuro.json
+    { "Noctis Obscuro",
+      { "#031417", "#b2cacd", "#031417", "#021012", "#b2cacd", "#021012", "#b2cacd", "#0e6671", "#ebfdff", "#284044", "#0a4952", "#031417", "#000000", "#40d4e7" },
+      { "#031417", "#b2cacd", "#85efff", "#083940", "#b2cacd", "#4e6b6e", "#031417", "#4e6b6e", "#031417" },
+      { "#b2cacd", "#5b858b", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+    // liviuschera/noctis 10.43.3, sereno.json
+    { "Noctis Sereno",
+      { "#062e32", "#b2cacd", "#062e32", "#052629", "#b2cacd", "#052629", "#b2cacd", "#0e6671", "#ebfdff", "#2a5155", "#0c5963", "#062e32", "#000000", "#40d4e7" },
+      { "#062e32", "#b2cacd", "#85efff", "#0a4c54", "#b2cacd", "#4e6b6e", "#062e32", "#4e6b6e", "#062e32" },
+      { "#b2cacd", "#5b858b", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+    // liviuschera/noctis 10.43.3, uva.json
+    { "Noctis Uva",
+      { "#292640", "#c5c2d6", "#292640", "#232136", "#c5c2d6", "#232136", "#c5c2d6", "#332e5c", "#edebff", "#373262", "#413979", "#292640", "#000000", "#998ef1" },
+      { "#292640", "#c5c2d6", "#bbb3ff", "#403c63", "#c5c2d6", "#5c5973", "#292640", "#5c5973", "#292640" },
+      { "#c5c2d6", "#716c93", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+    // liviuschera/noctis 10.43.3, viola.json
+    { "Noctis Viola",
+      { "#30243d", "#ccbfd9", "#30243d", "#2b2136", "#ccbfd9", "#2b2136", "#ccbfd9", "#472e60", "#edebff", "#483060", "#573877", "#30243d", "#000000", "#bf8ef1" },
+      { "#30243d", "#ccbfd9", "#d9b3ff", "#4d3a61", "#ccbfd9", "#665973", "#30243d", "#665973", "#30243d" },
+      { "#ccbfd9", "#7f659a", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+    // Monokai: community port "subtheme-dev/monokai-pro" (default theme, 153 stars, MIT). Its 15-colour
+    // palette (colors/default.yaml, "pulled from the official vscode extension") was cross-checked
+    // against an independent port (chromata) and matches. Mapping follows that port's own JetBrains
+    // scheme; the only deviations: its two off-palette hardcodes (#f59762, #f65f87) became palette
+    // orange #fc9867 / red #ff6188, and alternateBase uses its caret-row colour #363337.
+    { "Monokai",
+      { "#2d2a2e", "#fcfcfa", "#2d2a2e", "#363337", "#fcfcfa", "#363337", "#fcfcfa", "#5b595c", "#fcfcfa", "#403e41", "#5b595c", "#19181a", "#000000", "#78dce8" },
+      { "#2d2a2e", "#fcfcfa", "#fcfcfa", "#5b595c", "#fcfcfa", "#5b595c", "#2d2a2e", "#5b595c", "#2d2a2e" },
+      { "#fcfcfa", "#727072", "#ff6188", "#a9dc76", "#78dce8", "#a9dc76", "#ffd866", "#ffd866", "#ab9df2", "#fc9867", "#fcfcfa",
+        "#ff6188", "#78dce8", "#ffd866", "#ff6188", "#78dce8", "#c1c0c0", "#78dce8", "#ffd866", "#78dce8", "#ff6188", "#a9dc76" },
+      { 0, 2, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 0, 0, 0 } },
+};
+
+Theme fromSpec(const Spec &s)
+{
+    auto col = [](const char *h) { return C(h ? h : "#ff00ff"); };   // magenta = a row is short
+    Theme t;
+    t.name = QString::fromLatin1(s.name);
+    t.window = col(s.ui[0]);  t.windowText = col(s.ui[1]);  t.base = col(s.ui[2]);
+    t.alternateBase = col(s.ui[3]);  t.text = col(s.ui[4]);  t.button = col(s.ui[5]);
+    t.buttonText = col(s.ui[6]);  t.highlight = col(s.ui[7]);  t.highlightedText = col(s.ui[8]);
+    t.mid = col(s.ui[9]);  t.midlight = col(s.ui[10]);  t.dark = col(s.ui[11]);
+    t.shadow = col(s.ui[12]);  t.link = col(s.ui[13]);
+    t.editorBackground = col(s.ed[0]);  t.editorForeground = col(s.ed[1]);  t.caret = col(s.ed[2]);
+    t.selection = col(s.ed[3]);  t.selectionText = col(s.ed[4]);  t.lineNumber = col(s.ed[5]);
+    t.lineNumberBackground = col(s.ed[6]);  t.fold = col(s.ed[7]);  t.foldBackground = col(s.ed[8]);
+    for (int i = 0; i < Languages::CatCount; ++i) { t.syntax[i] = col(s.syn[i]); t.fontStyle[i] = s.fs[i]; }
+    return t;
+}
+} // namespace
+
 Theme Theme::builtin(const QString &name)
 {
     if (name == QLatin1String("Tokyo Night")) return baseDark(name, C("#1a1b26"), C("#565f89"));
@@ -451,15 +619,23 @@ Theme Theme::builtin(const QString &name)
     if (name == QLatin1String("Nightfox")) return makeNightfox();
     if (name == QLatin1String("Nord")) return makeNord();
     if (name == QLatin1String("Rose Pine")) return makeRosePine();
+    for (const Spec &s : kPorted)
+        if (name == QLatin1String(s.name)) return fromSpec(s);
     return baseDark(QStringLiteral("Tokyo Night Storm"), C("#24283b"), C("#5f6996")); // default; comment from the Storm json
 }
 QStringList Theme::builtinNames()
 {
-    return { QStringLiteral("Tokyo Night Storm"), QStringLiteral("Tokyo Night"), QStringLiteral("Tokyo Night Light"),
-             QStringLiteral("Catppuccin Frappe"), QStringLiteral("Catppuccin Macchiato"),
-             QStringLiteral("Catppuccin Mocha"), QStringLiteral("Catppuccin Latte"),
-             QStringLiteral("Dracula"), QStringLiteral("Everforest"), QStringLiteral("Gruvbox"),
-             QStringLiteral("Kanagawa"), QStringLiteral("Nightfox"), QStringLiteral("Nord"),
+    return {QStringLiteral("Tokyo Night Storm"), QStringLiteral("Tokyo Night"), QStringLiteral("Tokyo Night Light"),
+             QStringLiteral("Catppuccin Frappe"), QStringLiteral("Catppuccin Macchiato"), QStringLiteral("Catppuccin Mocha"),
+             QStringLiteral("Catppuccin Latte"), QStringLiteral("Ayu Dark"), QStringLiteral("Ayu Light"),
+             QStringLiteral("Ayu Mirage"), QStringLiteral("Bluloco Dark"), QStringLiteral("Cobalt2"),
+             QStringLiteral("Dracula"), QStringLiteral("Everforest"), QStringLiteral("GitHub Dark"),
+             QStringLiteral("Gruvbox"), QStringLiteral("Kanagawa"), QStringLiteral("Monokai"),
+             QStringLiteral("Nightfox"), QStringLiteral("Noctis"), QStringLiteral("Noctis Azureus"),
+             QStringLiteral("Noctis Bordo"), QStringLiteral("Noctis Hibernus"), QStringLiteral("Noctis Lilac"),
+             QStringLiteral("Noctis Lux"), QStringLiteral("Noctis Minimus"), QStringLiteral("Noctis Obscuro"),
+             QStringLiteral("Noctis Sereno"), QStringLiteral("Noctis Uva"), QStringLiteral("Noctis Viola"),
+             QStringLiteral("Nord"), QStringLiteral("One Dark Pro"), QStringLiteral("One Monokai"),
              QStringLiteral("Rose Pine") };
 }
 QStringList Theme::names()
