@@ -11,6 +11,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPainter>
+#include <QPalette>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStyle>
@@ -213,7 +214,9 @@ class SearchResultsPanel : public QWidget {
 public:
     explicit SearchResultsPanel(QWidget *parent) : QWidget(parent)
     {
+        setAutoFillBackground(true);   // Window role set in setChromeStyle()
         m_title = new QLabel(this);
+        m_title->setAutoFillBackground(true);
         m_title->setTextFormat(Qt::RichText);   // query coloured in renderTitle(), rest plain
         m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // long titles never widen the window
         m_close = new PanelCloseButton(this);
@@ -225,6 +228,8 @@ public:
         m_list->setTextElideMode(Qt::ElideNone);
         m_delegate = new SearchResultDelegate(m_list);
         m_list->setItemDelegate(m_delegate);
+        m_list->setAutoFillBackground(true);
+        m_list->viewport()->setAutoFillBackground(true);
 
         m_head = new QHBoxLayout;
         m_head->setContentsMargins(6, 1, 0, 1); m_head->setSpacing(4);
@@ -295,15 +300,31 @@ public:
     // effect as the menu titles: highlight background, highlighted text, square corners.
     // The accent also colours the query in the title and the placeholder
     // row; match is the theme blue for the matched substring in each row.
-    // Re-render both on a theme change.
-    void setChromeStyle(const QColor &accent, const QColor &match,
+    // Background is the editor caret-line colour and covers the entire
+    // panel: header, title, rows and empty list area (the scrollbar tracks
+    // take it through setScrollStyle()). Re-render on a theme change.
+    void setChromeStyle(const QColor &accent, const QColor &match, const QColor &background,
                         const QColor &highlight, const QColor &highlightedText)
     {
         m_accent = accent;
         m_delegate->setAccentColor(accent);
         m_delegate->setMatchColor(match);
         m_close->setColors(accent, highlight, highlightedText);
+        // Background roles only: every other role keeps resolving from the
+        // application palette, so text colours follow the next theme.
+        const auto backgroundPalette = [&background] {
+            QPalette pal;
+            pal.setColor(QPalette::Window, background);
+            pal.setColor(QPalette::Base, background);
+            pal.setColor(QPalette::AlternateBase, background);
+            return pal;
+        };
+        setPalette(backgroundPalette());
+        m_title->setPalette(backgroundPalette());
+        m_list->setPalette(backgroundPalette());
+        m_list->viewport()->setPalette(backgroundPalette());
         renderTitle();
+        update();
         m_list->viewport()->update();
     }
     // Take the close button out of the header and reparent it as an overlay (the splitter's

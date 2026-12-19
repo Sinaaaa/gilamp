@@ -1377,16 +1377,10 @@ void MainWindow::applyStyles()
     // Caret line: the tint is blended into an opaque colour and drawn UNDER the text
     // (SC_ALPHA_NOALPHA). The old translucent overlay was painted over the glyphs and
     // dimmed them; this leaves text colours exactly as they are on other lines.
-    {
-        const double k = 0.40;                       // strength of the tint (was ~0.29 as an overlay)
-        const QColor a = m_theme.alternateBase, b0 = m_theme.editorBackground;
-        const QColor mix(qRound(b0.red()   + (a.red()   - b0.red())   * k),
-                         qRound(b0.green() + (a.green() - b0.green()) * k),
-                         qRound(b0.blue()  + (a.blue()  - b0.blue())  * k));
-        sci(SCI_SETCARETLINEBACK, bgr(mix));
-        sci(SCI_SETCARETLINEVISIBLE, 1);
-        sci(SCI_SETCARETLINEBACKALPHA, SC_ALPHA_NOALPHA);
-    }
+    // Theme::caretLineBackground() is also the search results panel background.
+    sci(SCI_SETCARETLINEBACK, bgr(m_theme.caretLineBackground()));
+    sci(SCI_SETCARETLINEVISIBLE, 1);
+    sci(SCI_SETCARETLINEBACKALPHA, SC_ALPHA_NOALPHA);
     sci(SCI_SETCARETLINEFRAME, 0);
 
     // Fold strip: [+]/[-] boxes filled with the editor background, outline/lines in grey
@@ -1440,7 +1434,10 @@ void MainWindow::applyStyles()
                 sci(SCI_STYLESETFONT, style, reinterpret_cast<intptr_t>(italicFamUtf8.constData()));
         }
     }
-    const QString sbCss = scrollbarCss(m_theme);
+    // Results panel background: the caret-line colour, scrollbar tracks
+    // and the splitter strip with the pill and close cross included.
+    const QColor panelBackground = m_theme.caretLineBackground();
+    const QString sbCss = scrollbarCss(m_theme, 0, panelBackground);
     applyEditorScrollStyle(m_ed, m_theme, m_hInset, m_cfg);
     // Theme accent: its usual orange (Number colour, as the toast), not a fixed
     // orange. Shared by the results drag pill, the unhovered close cross and
@@ -1449,9 +1446,10 @@ void MainWindow::applyStyles()
     const QColor accent = m_theme.syntax[Languages::Number];
     const QColor match = m_theme.syntax[Languages::Link];
     if (auto *split = dynamic_cast<PillSplitter *>(m_split))
-        split->setHandleStyle(bg, accent, m_cfg.hScrollThicknessDivisor, m_cfg.hScrollMaxLengthDivisor);
-    if (m_results) m_results->setChromeStyle(accent, match, m_theme.highlight, m_theme.highlightedText);
-    if (m_results) m_results->setScrollStyle(sbCss, m_theme.editorBackground, m_theme.mid,
+        split->setHandleStyle(panelBackground, accent, m_cfg.hScrollThicknessDivisor, m_cfg.hScrollMaxLengthDivisor);
+    if (m_results) m_results->setChromeStyle(accent, match, panelBackground,
+                                             m_theme.highlight, m_theme.highlightedText);
+    if (m_results) m_results->setScrollStyle(sbCss, panelBackground, m_theme.mid,
                                              m_theme.midlight, m_cfg.vScrollThicknessDivisor,
                                              2 * m_cfg.vScrollMinLengthDivisor);   // tiny bar: half the minimum tab length
     if (m_fileDlg) m_fileDlg->setScrollStyle(scrollbarCss(m_theme, 0, m_theme.base), m_theme.base,
@@ -2574,11 +2572,12 @@ void MainWindow::ensureResults()
         m_ed->setFocus();
     });
     applySearchFont();
-    m_results->setScrollStyle(scrollbarCss(m_theme), m_theme.editorBackground, m_theme.mid,
+    const QColor panelBackground = m_theme.caretLineBackground();   // as in applyStyles
+    m_results->setScrollStyle(scrollbarCss(m_theme, 0, panelBackground), panelBackground, m_theme.mid,
                               m_theme.midlight, m_cfg.vScrollThicknessDivisor,
                               2 * m_cfg.vScrollMinLengthDivisor);   // tiny bar: half the minimum tab length
     m_results->setChromeStyle(m_theme.syntax[Languages::Number], m_theme.syntax[Languages::Link],
-                              m_theme.highlight, m_theme.highlightedText);   // theme accent + blue, as in applyStyles
+                              panelBackground, m_theme.highlight, m_theme.highlightedText);
     installScrollEdgeGrab();   // panel is created lazily, after applyStyles last ran
 }
 

@@ -18,6 +18,17 @@ struct Theme {
     // Editor
     QColor editorBackground, editorForeground, caret, selection, selectionText;
     QColor lineNumber, lineNumberBackground, fold, foldBackground;
+    // Opaque caret-line colour: alternateBase blended 65% into the editor
+    // background. The Scintilla caret line and the search results panel
+    // share this exact calculation, so the panel is darker or lighter
+    // than the editor exactly as the active line is, theme by theme.
+    QColor caretLineBackground() const
+    {
+        const double k = 0.65;   // strength of the tint
+        return QColor(qRound(editorBackground.red()   + (alternateBase.red()   - editorBackground.red())   * k),
+                      qRound(editorBackground.green() + (alternateBase.green() - editorBackground.green()) * k),
+                      qRound(editorBackground.blue()  + (alternateBase.blue()  - editorBackground.blue())  * k));
+    }
     // Syntax, indexed by Languages::Cat
     QColor syntax[Languages::CatCount];
     // Font style per category: Languages::FsBold | Languages::FsItalic
