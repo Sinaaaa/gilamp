@@ -47,6 +47,11 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <string>
+#include <array>
+#include <cctype>
+#include <functional>
+#include <string_view>
+#include <vector>
 
 #include "ILexer.h"
 #include "ILoader.h"
@@ -54,6 +59,13 @@
 #include "SciLexer.h"
 #include "Scintilla.h"
 #include "ScintillaEditBase.h"
+
+// Contextual recolour pass (defined after bgr() below): the cpp lexer only
+// distinguishes identifier vs keyword, so kinds like class names, properties
+// and function calls all share one colour. The pass recolours the visible
+// range with INDIC_TEXTFORE indicators, by local context only.
+static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, const Theme &theme);
+static void scheduleRecolour(QObject *context, ScintillaEditBase *ed, int delayMs, std::function<void()> run);
 
 // Scintilla's paste first deletes the selection and then inserts the clipboard, so with an EMPTY clipboard
 // it would just delete the selected text. Every paste path checks this first.
@@ -83,11 +95,11 @@ MainWindow::MainWindow(const QString &initialFile)
     file->addAction(tr("Quit"),       QKeySequence::Quit,   this, &QWidget::close);
 
     QMenu *edit = menuBar()->addMenu(tr("Edit"));
-    edit->addAction(tr("Undo"),       QKeySequence::Undo,      this, [this]{ if (m_ed) sci(SCI_UNDO); });
-    edit->addAction(tr("Redo"),       QKeySequence::Redo,      this, [this]{ if (m_ed) sci(SCI_REDO); });
-    edit->addAction(tr("Cut"),        QKeySequence::Cut,       this, [this]{ if (m_ed) sci(SCI_CUT); });
+    edit->addAction(tr("Undo"),       QKeySequence::Undo,      this, [this]{ if (m_ed) { sci(SCI_UNDO); scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); }); } });
+    edit->addAction(tr("Redo"),       QKeySequence::Redo,      this, [this]{ if (m_ed) { sci(SCI_REDO); scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); }); } });
+    edit->addAction(tr("Cut"),        QKeySequence::Cut,       this, [this]{ if (m_ed) { sci(SCI_CUT); scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); }); } });
     edit->addAction(tr("Copy"),       QKeySequence::Copy,      this, [this]{ if (m_ed) sci(SCI_COPY); });
-    edit->addAction(tr("Paste"),      QKeySequence::Paste,     this, [this]{ if (m_ed && clipboardHasText()) sci(SCI_PASTE); });
+    edit->addAction(tr("Paste"),      QKeySequence::Paste,     this, [this]{ if (m_ed && clipboardHasText()) { sci(SCI_PASTE); scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); }); } });
     edit->addAction(tr("Select All"), QKeySequence::SelectAll, this, [this]{ if (m_ed) sci(SCI_SELECTALL); });
     edit->addAction(tr("Delete Word Before Cursor"), QKeySequence(Qt::CTRL | Qt::Key_K), this,
                     [this]{ if (m_ed) sci(SCI_DELWORDLEFT); });
@@ -229,6 +241,9 @@ void MainWindow::initEditor()
     connect(m_rbTimer, &QTimer::timeout, this, &MainWindow::rubberTick);
     connect(m_ed, &ScintillaEditBase::savePointChanged, this, [this](bool){ updateTitle(); });
     connect(m_ed, &ScintillaEditBase::linesAdded, this, [this]{ updateLineMargin(); });
+    if (QScrollBar *vsb = m_ed->verticalScrollBar())
+        connect(vsb, &QScrollBar::valueChanged, this, [this](int){ scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); }); });
+    scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });
     m_ed->setFocus();
 
     if (!m_initialFile.isEmpty()) {
@@ -367,6 +382,11 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         QTimer::singleShot(0, this, &MainWindow::startEditorInit);   // after this Expose has been handled (= window painted)
         return false;
     }
+
+    if (m_ed && (o == m_ed || o == m_ed->viewport())
+            && (e->type() == QEvent::KeyPress || e->type() == QEvent::Wheel
+                || e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::Resize))
+        scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); });
 
     // Ctrl+V / Shift+Insert straight to Scintilla (not through the Edit menu): same empty-clipboard rule
     if (m_ed && o == m_ed && e->type() == QEvent::KeyPress
@@ -648,6 +668,267 @@ void MainWindow::rubberTick()
 static intptr_t bgr(const QColor &c) { return c.red() | (c.green() << 8) | (c.blue() << 16); }
 static intptr_t bgr(unsigned rgb)     { return ((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16); }
 
+// ---------------------------------------------------------------- contextual recolour
+// The cpp lexer gives every plain identifier SCE_C_IDENTIFIER and every keyword
+// SCE_C_WORD, so class names, properties, calls and constants cannot be told
+// apart by style alone (that is why Noctis looked flat next to VS Code). This
+// pass scans only the visible lines plus a margin, classifies identifiers and
+// declaration keywords by local context, and paints them with INDIC_TEXTFORE
+// indicators in the theme's ctx* category colours (Theme.h). Strings, comments,
+// numbers, types (SCE_C_WORD2) and constants (SCE_C_GLOBALCLASS) are never
+// touched: only SCE_C_IDENTIFIER / SCE_C_WORD tokens are considered, which is
+// also what keeps identifiers inside strings and comments out.
+// Cost is one linear scan of a few KB, scheduled after paint/load/edit/scroll
+// and coalesced, so it is never on the startup or typing path. Indicators
+// outside the visible range keep their last classification and are refreshed
+// when scrolled into view. Only cpp-lexer languages are recoloured; anything
+// else clears the indicators once.
+enum CtxKind { CtxClass, CtxProperty, CtxFunction, CtxConstant, CtxDecl, CtxThis, CtxSupport, CtxKindCount };
+static constexpr int kCtxIndicator0 = 24;   // container indicators are 8..31; nothing else here uses any
+
+static bool ctxIsIdentStart(unsigned char c) { return std::isalpha(c) || c == '_' || c == '$' || c >= 0x80; }
+static bool ctxIsIdentChar(unsigned char c)  { return std::isalnum(c) || c == '_' || c == '$' || c >= 0x80; }
+static bool ctxInList(std::string_view w, const char *list)   // space-separated word list
+{
+    const std::string_view all(list);
+    for (size_t i = 0; i < all.size(); ) {
+        size_t j = all.find(' ', i);
+        if (j == std::string_view::npos) j = all.size();
+        if (all.substr(i, j - i) == w) return true;
+        i = j + 1;
+    }
+    return false;
+}
+static bool ctxAllCaps(std::string_view w)
+{
+    if (w.size() < 2) return false;
+    bool letter = false;
+    for (char c : w) {
+        if (c >= 'A' && c <= 'Z') letter = true;
+        else if (!((c >= '0' && c <= '9') || c == '_')) return false;
+    }
+    return letter;
+}
+static bool ctxCapitalized(std::string_view w) { return !w.empty() && w[0] >= 'A' && w[0] <= 'Z'; }
+
+struct CtxToken {
+    intptr_t start = 0, end = 0;   // document positions
+    int relStart = 0, relEnd = 0;  // offsets into the scanned text
+    int style = 0;
+    std::string_view text;
+    char prevChar = 0, nextChar = 0;   // previous/next significant char, 0 if none or not an operator
+    bool prevArrow = false, prevScope = false, nextScope = false, lineStart = false;
+};
+
+static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteArray &text, bool jsLike,
+                       const std::vector<std::string_view> &classNames)
+{
+    const CtxToken &tok = toks[i];
+    const std::string_view w = tok.text;
+    const std::string_view prev = i > 0 ? toks[i - 1].text : std::string_view();
+    const bool prevIsIdent = i > 0 && (tok.prevChar == 0 || ctxIsIdentChar((unsigned char)tok.prevChar));
+    const bool nextIsIdent = tok.nextChar != 0 && ctxIsIdentChar((unsigned char)tok.nextChar);
+
+    if (tok.style == SCE_C_WORD) {
+        if (ctxInList(w, "this super self Self")) return CtxThis;
+        if (ctxInList(w, "var let const class interface enum struct union namespace typedef typealias "
+                         "function func fun trait protocol extension record object val type constructor"))
+            return CtxDecl;
+        return -1;   // control-flow and other keywords keep the Keyword colour
+    }
+    // SCE_C_IDENTIFIER from here on
+    if (tok.prevChar != '.' && !tok.prevScope
+            && std::find(classNames.begin(), classNames.end(), w) != classNames.end())
+        return CtxClass;   // defined as a class/type in the visible range: Person.about(), let p = Person
+    if (jsLike && tok.nextChar == '.' && ctxInList(w, "console window document globalThis process require module exports __dirname __filename"))
+        return CtxSupport;
+    if (prevIsIdent && ctxInList(prev, "class interface enum struct union namespace protocol trait object extension record type new extends implements"))
+        return CtxClass;
+    if (prevIsIdent && ctxCapitalized(w) && ctxInList(prev, "instanceof is as on"))
+        return CtxClass;
+    if (prevIsIdent && ctxInList(prev, "function func fn def"))
+        return CtxFunction;
+    if (w == "constructor" && tok.nextChar == '(' && (tok.lineStart || tok.prevChar == '{' || tok.prevChar == ';' || tok.prevChar == '}'))
+        return CtxDecl;
+    if (ctxAllCaps(w) && tok.nextChar != '(')
+        return CtxConstant;
+    if (tok.prevArrow || tok.prevChar == '.')
+        return tok.nextChar == '(' ? CtxFunction : CtxProperty;
+    if (tok.prevScope)
+        return tok.nextChar == '(' ? CtxFunction : (ctxCapitalized(w) ? CtxClass : CtxProperty);
+    if (tok.nextScope)
+        return CtxClass;   // Foo::bar, std::string: the qualifier is a class/namespace
+    if (tok.nextChar == '(')
+        return CtxFunction;   // call or definition; new/class context was handled above
+    if (tok.nextChar == ':' && (tok.prevChar == '{' || tok.prevChar == ',' || tok.lineStart))
+        return CtxProperty;   // object key, QML binding, label
+    if (ctxCapitalized(w)) {
+        if (tok.nextChar == '{' && (tok.lineStart || tok.prevChar == '{' || tok.prevChar == ';' || tok.prevChar == '}'))
+            return CtxClass;   // QML/custom component, aggregate type
+        if (tok.prevChar == '<' && (tok.nextChar == '>' || tok.nextChar == ','))
+            return CtxClass;   // generic/template argument
+        if (tok.prevChar == ',' && tok.nextChar == '>')
+            return CtxClass;
+        if (tok.prevChar == ':' && (tok.nextChar == ';' || tok.nextChar == ',' || tok.nextChar == ')'
+                                    || tok.nextChar == '=' || tok.nextChar == '[' || tok.nextChar == '|'))
+            return CtxClass;   // type annotation: let p: Person
+        if (tok.prevChar == '[' && (tok.nextChar == ']' || tok.nextChar == '('))
+            return CtxClass;   // attribute/annotation: [Foo], @Foo handled by prevChar '@' below
+        if (tok.prevChar == '@')
+            return CtxClass;
+        if (nextIsIdent && i + 1 < toks.size() && toks[i + 1].style == SCE_C_IDENTIFIER)
+            return CtxClass;   // type declaration: Person p;
+    }
+    if (tok.nextChar == '=' && (tok.lineStart || tok.prevChar == '{' || tok.prevChar == ';' || tok.prevChar == '}'
+                                || (prevIsIdent && ctxInList(prev, "const let var val")))) {
+        // arrow/function assignment: const greet = () => ..., greet = function() ...
+        const int eol = int(text.indexOf('\n', tok.relEnd));
+        const std::string_view rest(text.constData() + tok.relEnd,
+                                    size_t((eol < 0 ? text.size() : eol) - tok.relEnd));
+        if (rest.find("=>") != std::string_view::npos || rest.find("function") != std::string_view::npos)
+            return CtxFunction;
+    }
+    return -1;
+}
+
+static void scheduleRecolour(QObject *context, ScintillaEditBase *ed, int delayMs, std::function<void()> run)
+{
+    if (!context || !ed) return;
+    if (ed->property("gilampRecolourPending").toBool()) return;   // coalesce: the pending run reads current state
+    ed->setProperty("gilampRecolourPending", true);
+    QTimer::singleShot(delayMs, context, [ed, run = std::move(run)]{
+        ed->setProperty("gilampRecolourPending", false);
+        run();
+    });
+}
+
+static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, const Theme &theme)
+{
+    if (!ed) return;
+    const auto sci = [ed](unsigned msg, uintptr_t w = 0, intptr_t l = 0) { return ed->send(msg, w, l); };
+    const auto clearRange = [&](intptr_t start, intptr_t end) {
+        if (end <= start) return;
+        for (int k = 0; k < CtxKindCount; ++k) {
+            sci(SCI_SETINDICATORCURRENT, uintptr_t(kCtxIndicator0 + k));
+            sci(SCI_INDICATORCLEARRANGE, uintptr_t(start), end - start);
+        }
+    };
+
+    const intptr_t length = sci(SCI_GETLENGTH);
+    if (!lang || std::strcmp(lang->lexer, "cpp") != 0 || length > 8 * 1024 * 1024) {
+        clearRange(0, length);   // not a cpp-lexer language (or huge): no contextual colours
+        return;
+    }
+    const intptr_t lineCount = sci(SCI_GETLINECOUNT);
+    if (lineCount <= 0 || length <= 0) return;
+
+    // Visible document lines plus a margin, so context at the screen edges is
+    // already classified when it scrolls in.
+    const intptr_t firstVis = sci(SCI_GETFIRSTVISIBLELINE);
+    intptr_t linesOn = sci(SCI_LINESONSCREEN);
+    if (linesOn <= 0) linesOn = 50;
+    const intptr_t firstDoc = sci(SCI_DOCLINEFROMVISIBLE, uintptr_t(firstVis));
+    const intptr_t lastDoc = sci(SCI_DOCLINEFROMVISIBLE, uintptr_t(firstVis + linesOn));
+    const intptr_t firstLine = std::max<intptr_t>(0, firstDoc - 20);
+    const intptr_t lastLine = std::min<intptr_t>(lineCount - 1, lastDoc + 20);
+    const intptr_t start = sci(SCI_POSITIONFROMLINE, uintptr_t(firstLine));
+    intptr_t end = (lastLine + 1 < lineCount) ? sci(SCI_POSITIONFROMLINE, uintptr_t(lastLine + 1)) : length;
+    end = std::min(end, start + 256 * 1024);   // a minified mega-line must not turn this into a whole-file scan
+    if (end <= start) return;
+
+    sci(SCI_COLOURISE, uintptr_t(start), end);   // style bytes must exist before we trust them
+
+    const Languages::Cat cats[CtxKindCount] = { theme.ctxClass, theme.ctxProperty, theme.ctxFunction,
+                                                theme.ctxConstant, theme.ctxDecl, theme.ctxThis, theme.ctxSupport };
+    for (int k = 0; k < CtxKindCount; ++k) {
+        sci(SCI_INDICSETSTYLE, uintptr_t(kCtxIndicator0 + k), INDIC_TEXTFORE);
+        sci(SCI_INDICSETFORE, uintptr_t(kCtxIndicator0 + k), bgr(theme.syntax[cats[k]]));
+    }
+    clearRange(start, end);
+
+    QByteArray text;
+    text.reserve(int(end - start));
+    for (intptr_t line = firstLine; line <= lastLine; ++line) {
+        const intptr_t lineStart = sci(SCI_POSITIONFROMLINE, uintptr_t(line));
+        if (lineStart >= end) break;
+        const intptr_t lineLen = sci(SCI_LINELENGTH, uintptr_t(line));
+        QByteArray buf(int(lineLen) + 1, '\0');
+        sci(SCI_GETLINE, uintptr_t(line), reinterpret_cast<intptr_t>(buf.data()));
+        text.append(buf.constData(), int(std::min(lineLen, end - lineStart)));
+    }
+    if (text.isEmpty()) return;
+    const char *s = text.constData();
+    const int n = text.size();
+
+    std::vector<CtxToken> toks;
+    toks.reserve(512);
+    for (int i = 0; i < n; ) {
+        if (!ctxIsIdentStart((unsigned char)s[i])) { ++i; continue; }
+        int j = i + 1;
+        while (j < n && ctxIsIdentChar((unsigned char)s[j])) ++j;
+        const int style = int(sci(SCI_GETSTYLEAT, uintptr_t(start + i)));
+        if (style == SCE_C_IDENTIFIER || style == SCE_C_WORD) {
+            CtxToken tok;
+            tok.start = start + i; tok.end = start + j;
+            tok.relStart = i; tok.relEnd = j;
+            tok.style = style;
+            tok.text = std::string_view(s + i, size_t(j - i));
+            int p = i - 1;
+            while (p >= 0 && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r' || s[p] == '\n')) --p;
+            if (p >= 0) {
+                if (ctxIsIdentChar((unsigned char)s[p]))
+                    tok.prevChar = s[p];
+                else if (sci(SCI_GETSTYLEAT, uintptr_t(start + p)) == SCE_C_OPERATOR) {
+                    tok.prevChar = s[p];
+                    tok.prevArrow = s[p] == '>' && p > 0 && s[p - 1] == '-';
+                    tok.prevScope = s[p] == ':' && p > 0 && s[p - 1] == ':';
+                }
+            }
+            int q = j;
+            while (q < n && (s[q] == ' ' || s[q] == '\t' || s[q] == '\r' || s[q] == '\n')) ++q;
+            if (q < n) {
+                if (ctxIsIdentChar((unsigned char)s[q]))
+                    tok.nextChar = s[q];
+                else if (sci(SCI_GETSTYLEAT, uintptr_t(start + q)) == SCE_C_OPERATOR) {
+                    tok.nextChar = s[q];
+                    tok.nextScope = s[q] == ':' && q + 1 < n && s[q + 1] == ':';
+                }
+            }
+            tok.lineStart = true;
+            for (int k = i - 1; k >= 0 && s[k] != '\n'; --k)
+                if (s[k] != ' ' && s[k] != '\t' && s[k] != '\r') { tok.lineStart = false; break; }
+            toks.push_back(tok);
+        }
+        i = j;
+    }
+
+    const bool jsLike = std::strcmp(lang->name, "JavaScript") == 0
+                     || std::strcmp(lang->name, "QML") == 0
+                     || std::strcmp(lang->name, "Groovy") == 0;
+    // Class/type names defined in the scanned range, so bare uses (Person.about)
+    // colour as classes without colouring every Capitalized variable (John.length).
+    std::vector<std::string_view> classNames;
+    for (size_t i = 1; i < toks.size(); ++i)
+        if (toks[i].style == SCE_C_IDENTIFIER
+                && ctxInList(toks[i - 1].text, "class interface enum struct union namespace protocol trait object extension record type"))
+            classNames.push_back(toks[i].text);
+
+    std::array<std::vector<std::pair<intptr_t, intptr_t>>, CtxKindCount> ranges;
+    for (size_t i = 0; i < toks.size(); ++i) {
+        const int kind = ctxClassify(toks, i, text, jsLike, classNames);
+        if (kind < 0) continue;
+        const Languages::Cat base = toks[i].style == SCE_C_WORD ? Languages::Keyword : Languages::Default;
+        if (cats[kind] == base) continue;   // already that colour; the clear above removed any stale paint
+        ranges[kind].emplace_back(toks[i].start, toks[i].end - toks[i].start);
+    }
+    for (int k = 0; k < CtxKindCount; ++k) {
+        if (ranges[k].empty()) continue;
+        sci(SCI_SETINDICATORCURRENT, uintptr_t(kCtxIndicator0 + k));
+        for (const auto &r : ranges[k])
+            sci(SCI_INDICATORFILLRANGE, uintptr_t(r.first), r.second);
+    }
+}
+
 // Slim, flat scrollbars (Geany-like): no arrow buttons, no outline, a rounded handle coloured from
 // the theme (mid, brighter on hover/drag) on a track that matches the editor background.
 // Set on the scrollbar widgets themselves, so nothing else in the window is affected.
@@ -783,6 +1064,7 @@ void MainWindow::applyStyles()
     installScrollEdgeGrab();
     applyView();
     updateLineMargin(true);   // font metrics changed
+    scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });   // theme/language colours changed
 }
 
 void MainWindow::applyLexer()
@@ -820,6 +1102,7 @@ void MainWindow::applyLexer()
     // from the top (lazily: only up to what is visible).
     sci(SCI_STARTSTYLING, 0, 0);
     updateLineMargin(true);                            // fold strip only when there is something to fold
+    scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });   // new lexer/document: recolour once it paints
 }
 
 void MainWindow::setLanguageFor(const QString &path, qint64 size)
@@ -1193,6 +1476,7 @@ void MainWindow::doNewFile()
     watchCurrentPath();
     updateLineMargin();
     updateTitle();
+    scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });   // plain text now: clears any indicators left over
 }
 
 void MainWindow::openFile()
@@ -1385,6 +1669,7 @@ void MainWindow::finishLoad(std::shared_ptr<LoadJob> job)
     updateTitle();
     const QString path = m_path;
     QTimer::singleShot(0, [path]{ FileHistory::add(path); });
+    scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });   // after the swap paints: visible range only, never on the load path
 }
 
 MainWindow::~MainWindow()
@@ -1434,6 +1719,7 @@ bool MainWindow::openPathSync(const QString &path)
     // History bookkeeping takes a cross-process lock file (up to 2 s if a stale one is lying around):
     // never on the path to showing the text.
     QTimer::singleShot(0, [path]{ FileHistory::add(path); });
+    scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });
     return true;
 }
 
@@ -1789,6 +2075,7 @@ void MainWindow::replaceOne()
         }
     }
     findWith(o, true);
+    scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); });
 }
 
 void MainWindow::replaceAll(bool selectionOnly)
@@ -1837,6 +2124,7 @@ void MainWindow::replaceAll(bool selectionOnly)
         showToast(count == 1 ? tr("Replaced 1 String") : tr("Replaced %1 Strings").arg(count));
     }
     if (m_ed) m_ed->setFocus();
+    scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); });
 }
 
 // ---------------------------------------------------------------- right-click menu
@@ -1871,7 +2159,7 @@ void MainWindow::showEditorMenu(QContextMenuEvent *ev)
     const auto add = [&](const QString &text, unsigned msg){
         if (needSep) { menu->addSeparator(); needSep = false; }
         QAction *act = menu->addAction(text);
-        connect(act, &QAction::triggered, this, [this, msg]{ sci(msg); });
+        connect(act, &QAction::triggered, this, [this, msg]{ sci(msg); scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); }); });
     };
     const auto addFn = [&](const QString &text, std::function<void()> fn){
         if (needSep) { menu->addSeparator(); needSep = false; }
@@ -2181,6 +2469,7 @@ void MainWindow::commentLines(bool comment)
     }
     sci(SCI_ENDUNDOACTION);
     sci(SCI_SETSEL, sci(SCI_POSITIONFROMLINE, l1), sci(SCI_GETLINEENDPOSITION, l2));   // keep the lines selected for the next action
+    scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); });
 }
 
 // Edit menu entry point: mode 0 comment, 1 uncomment, 2 toggle (Geany's Ctrl+E).

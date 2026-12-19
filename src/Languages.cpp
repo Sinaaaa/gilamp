@@ -24,6 +24,19 @@ static const StyleMap kCpp[] = {
     {SCE_C_REGEX, Regex}, {SCE_C_STRINGEOL, Error}, {SCE_C_ESCAPESEQUENCE, Escape},
     {SCE_C_PREPROCESSOR, Preproc}, {SCE_C_OPERATOR, Operator}, {SCE_C_IDENTIFIER, Default},
 };
+// JavaScript/TypeScript (and Java/C#, which share the entry): same as kCpp except doc-comment
+// keywords (@param, @returns...) take Tag, as in the VS Code themes, instead of comment colour.
+static const StyleMap kJs[] = {
+    {SCE_C_COMMENT, Comment}, {SCE_C_COMMENTLINE, Comment}, {SCE_C_COMMENTDOC, Comment},
+    {SCE_C_COMMENTLINEDOC, Comment}, {SCE_C_COMMENTDOCKEYWORD, Tag}, {SCE_C_COMMENTDOCKEYWORDERROR, Error},
+    {SCE_C_PREPROCESSORCOMMENT, Comment}, {SCE_C_PREPROCESSORCOMMENTDOC, Comment}, {SCE_C_TASKMARKER, Comment},
+    {SCE_C_NUMBER, Number}, {SCE_C_USERLITERAL, Number},
+    {SCE_C_WORD, Keyword}, {SCE_C_WORD2, Type}, {SCE_C_GLOBALCLASS, Constant},
+    {SCE_C_STRING, String}, {SCE_C_CHARACTER, String}, {SCE_C_VERBATIM, String}, {SCE_C_STRINGRAW, String},
+    {SCE_C_TRIPLEVERBATIM, String}, {SCE_C_HASHQUOTEDSTRING, String}, {SCE_C_UUID, String},
+    {SCE_C_REGEX, Regex}, {SCE_C_STRINGEOL, Error}, {SCE_C_ESCAPESEQUENCE, Escape},
+    {SCE_C_PREPROCESSOR, Preproc}, {SCE_C_OPERATOR, Operator}, {SCE_C_IDENTIFIER, Default},
+};
 static const StyleMap kPython[] = {
     {SCE_P_COMMENTLINE, Comment}, {SCE_P_COMMENTBLOCK, Comment}, {SCE_P_NUMBER, Number},
     {SCE_P_STRING, String}, {SCE_P_CHARACTER, String}, {SCE_P_TRIPLE, Doc}, {SCE_P_TRIPLEDOUBLE, Doc},
@@ -210,7 +223,14 @@ static const char *kJsKw =
     "finally for from function if implements import in instanceof interface let new of "
     "package private protected public return static super switch this throw try typeof var void "
     "while with yield type enum readonly abstract as declare namespace";
-static const char *kJsTypes = "any boolean number string symbol never unknown object Array Map Set Promise";
+// Set 1 -> Type: TS primitive types plus the built-in classes (String(12345), new Promise...).
+static const char *kJsTypes =
+    "any boolean number string symbol never unknown object bigint "
+    "Array Boolean Date Error Function Map Number Object Promise RegExp Set String Symbol BigInt";
+// Set 2 -> doc-comment keywords (@param...), coloured Tag by kJs.
+static const char *kJsDocKw =
+    "param returns return type author deprecated throws throw see link example since version "
+    "todo fixme note warning internal public private protected readonly override abstract";
 static const char *kJsConsts = "true false null undefined NaN Infinity";
 static const char *kPyKw =
     "False None True and as assert async await break class continue def del elif else except finally "
@@ -334,7 +354,10 @@ static const char *kCMakeParams =
 // ------------------------------------------------------------------- table
 static const Lang kLangs[] = {
     {"C/C++",     "c h cc cpp cxx hpp hh hxx ino cu cuh", "cpp",    {kCppKw, kCppTypes, nullptr, kCppConsts}, kCpp, N(kCpp)},
-    {"JavaScript","js mjs cjs ts jsx tsx java cs",        "cpp",    {kJsKw, kJsTypes, nullptr, kJsConsts}, kCpp, N(kCpp)},
+    // backquoted strings: JS template literals (whole literal String, ${} not split out);
+    // escape.sequence: \n etc. inside strings take Escape instead of String.
+    {"JavaScript","js mjs cjs ts jsx tsx java cs",        "cpp",    {kJsKw, kJsTypes, kJsDocKw, kJsConsts}, kJs, N(kJs),
+     "lexer.cpp.backquoted.strings=1;lexer.cpp.escape.sequence=1"},
     {"QML",       "qml",                                    "cpp",    {kQmlKw, kQmlTypes, nullptr, kQmlConsts}, kCpp, N(kCpp)},
     {"Lua",       "lua",                                    "lua",    {kLuaKw, kLuaBuiltins, kLuaLibs, kLuaConsts, kLuaSelf}, kLua, N(kLua)},
     {"Go",        "go",                                     "cpp",    {kGoKw, kGoTypes, nullptr, kGoConsts}, kCpp, N(kCpp), nullptr, 4, true},   // gofmt uses tabs

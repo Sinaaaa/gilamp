@@ -423,7 +423,7 @@ static Theme makeRosePine()
     return t;
 }
 // ---------------------------------------------------------------------------------------------
-// Themes ported from their official VS Code definitions (Monokai: a community port, see its row).
+// Themes ported from their official VS Code definitions (Monokai: Kate Monokai-Pro-CE, see its row).
 // One row per theme; every colour is an opaque hex resolved from the source theme (translucent
 // colours were blended over the editor background). Row layout:
 //   ui[14]   window windowText base alternateBase text button buttonText highlight highlightedText
@@ -493,83 +493,93 @@ const Spec kPorted[] = {
       { "#282c34", "#abb2bf", "#f8f8f0", "#4b5263", "#abb2bf", "#495162", "#282c34", "#495162", "#282c34" },
       { "#abb2bf", "#676f7d", "#e06c75", "#98c379", "#61afef", "#98c379", "#e5c07b", "#e5c07b", "#c678dd", "#56b6c2", "#56b6c2", "#e06c75", "#98c379", "#e06c75", "#e06c75", "#98c379", "#e06c75", "#56b6c2", "#e5c07b", "#61afef", "#f8f8f0", "#abb2bf" },
       { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+    // Noctis syntax association (all variants; dark / light / Minimus palettes, comment colour
+    // per variant): Default = variables & parameters, Property = Type (object properties, type
+    // annotations), Attribute = Class (attributes & constants), Function = function calls
+    // (declaration colour is Tag/This; one Cat cannot split call from declaration),
+    // Constant = numbers & booleans, Builtin = method calls, Escape/Link = "stand out" blue,
+    // Regex = interpolated-string colour. Operator = editor foreground: the cpp lexer lumps
+    // punctuation in with operators, and in VS Code the punctuation is foreground, only
+    // keyword operators are pink. Type is italic. UI/editor colours unchanged from the port.
     // liviuschera/noctis 10.43.3, noctis.json
     { "Noctis",
       { "#052529", "#b2cacd", "#052529", "#041d20", "#b2cacd", "#041d20", "#b2cacd", "#0e6671", "#ebfdff", "#294b50", "#0c545d", "#052529", "#000000", "#40d4e7" },
       { "#052529", "#b2cacd", "#85efff", "#0a464d", "#b2cacd", "#4e6b6e", "#052529", "#4e6b6e", "#052529" },
-      { "#b2cacd", "#5b858b", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
-      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+      { "#e4b781", "#5b858b", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#d67e5c", "#e66533", "#d5971a", "#df769b", "#b2cacd", "#49d6e9", "#e66533", "#49ace9", "#16b673", "#49ace9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 2, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
     // liviuschera/noctis 10.43.3, azureus.json
     { "Noctis Azureus",
       { "#07273b", "#becfda", "#07273b", "#062132", "#becfda", "#062132", "#becfda", "#0c3f5f", "#ebf7ff", "#063c5d", "#054974", "#07273b", "#000000", "#49ace9" },
       { "#07273b", "#becfda", "#b3e2ff", "#0c4264", "#becfda", "#4d6c80", "#07273b", "#4d6c80", "#07273b" },
-      { "#becfda", "#5988a6", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
-      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+      { "#e4b781", "#5988a6", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#d67e5c", "#e66533", "#d5971a", "#df769b", "#becfda", "#49d6e9", "#e66533", "#49ace9", "#16b673", "#49ace9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 2, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
     // liviuschera/noctis 10.43.3, bordo.json
     { "Noctis Bordo",
       { "#322a2d", "#cbbec2", "#322a2d", "#2c2528", "#cbbec2", "#2c2528", "#cbbec2", "#4b2c37", "#edebff", "#573541", "#633848", "#322a2d", "#000000", "#f18eb0" },
       { "#322a2d", "#cbbec2", "#ffb3cd", "#544349", "#cbbec2", "#715b63", "#322a2d", "#715b63", "#322a2d" },
-      { "#cbbec2", "#8b747c", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
-      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+      { "#e4b781", "#8b747c", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#d67e5c", "#e66533", "#d5971a", "#df769b", "#cbbec2", "#49d6e9", "#e66533", "#49ace9", "#16b673", "#49ace9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 2, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
     // liviuschera/noctis 10.43.3, hibernus.json
     { "Noctis Hibernus",
       { "#f4f6f6", "#005661", "#f4f6f6", "#e7f2f3", "#005661", "#e7f2f3", "#005661", "#b6e1e7", "#005661", "#c3d2d3", "#96d2da", "#f4f6f6", "#000000", "#00c6e0" },
       { "#f4f6f6", "#005661", "#0092a8", "#d3edf1", "#005661", "#a0abac", "#f4f6f6", "#a0abac", "#f4f6f6" },
-      { "#005661", "#8ca6a6", "#ff5792", "#0095a8", "#b3694d", "#a88c00", "#00b368", "#00b368", "#5842ff", "#5842ff", "#0095a8", "#e64100", "#00bdd6", "#ff5792", "#ff5792", "#00bdd6", "#e64100", "#0094f0", "#00b368", "#00bdd6", "#ff530f", "#ff5792" },
-      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+      { "#f49725", "#8ca6a6", "#ff5792", "#0095a8", "#b3694d", "#a88c00", "#00b368", "#00b368", "#5842ff", "#5842ff", "#b3694d", "#e64100", "#a88c00", "#ff5792", "#005661", "#00bdd6", "#e64100", "#0094f0", "#009456", "#0094f0", "#ff530f", "#ff5792" },
+      { 0, 2, 1, 0, 2, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
     // liviuschera/noctis 10.43.3, lilac.json
     { "Noctis Lilac",
       { "#f2f1f8", "#0c006b", "#f2f1f8", "#edecf8", "#0c006b", "#edecf8", "#0c006b", "#bcb6e7", "#0c006b", "#c1ced5", "#c0b9f3", "#f2f1f8", "#000000", "#00c6e0" },
       { "#f2f1f8", "#0c006b", "#5c49e9", "#d5d1f2", "#0c006b", "#9d9ab1", "#f2f1f8", "#9d9ab1", "#f2f1f8" },
-      { "#0c006b", "#9995b7", "#ff5792", "#0095a8", "#b3694d", "#a88c00", "#00b368", "#00b368", "#5842ff", "#5842ff", "#0095a8", "#e64100", "#00bdd6", "#ff5792", "#ff5792", "#00bdd6", "#e64100", "#0094f0", "#00b368", "#00bdd6", "#ff530f", "#ff5792" },
-      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+      { "#f49725", "#9995b7", "#ff5792", "#0095a8", "#b3694d", "#a88c00", "#00b368", "#00b368", "#5842ff", "#5842ff", "#b3694d", "#e64100", "#a88c00", "#ff5792", "#0c006b", "#00bdd6", "#e64100", "#0094f0", "#009456", "#0094f0", "#ff530f", "#ff5792" },
+      { 0, 2, 1, 0, 2, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
     // liviuschera/noctis 10.43.3, lux.json
     { "Noctis Lux",
       { "#fef8ec", "#005661", "#fef8ec", "#f9f1e1", "#005661", "#f9f1e1", "#005661", "#b6e1e7", "#005661", "#c9d3cd", "#9cd3d4", "#fef8ec", "#000000", "#00c6e0" },
       { "#fef8ec", "#005661", "#0092a8", "#d8eeec", "#005661", "#a0abac", "#fef8ec", "#a0abac", "#fef8ec" },
-      { "#005661", "#8ca6a6", "#ff5792", "#0095a8", "#b3694d", "#a88c00", "#00b368", "#00b368", "#5842ff", "#5842ff", "#0095a8", "#e64100", "#00bdd6", "#ff5792", "#ff5792", "#00bdd6", "#e64100", "#0094f0", "#00b368", "#00bdd6", "#ff530f", "#ff5792" },
-      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+      { "#f49725", "#8ca6a6", "#ff5792", "#0095a8", "#b3694d", "#a88c00", "#00b368", "#00b368", "#5842ff", "#5842ff", "#b3694d", "#e64100", "#a88c00", "#ff5792", "#005661", "#00bdd6", "#e64100", "#0094f0", "#009456", "#0094f0", "#ff530f", "#ff5792" },
+      { 0, 2, 1, 0, 2, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
     // liviuschera/noctis 10.43.3, minimus.json
     { "Noctis Minimus",
       { "#1b2932", "#c5cdd3", "#1b2932", "#17232b", "#c5cdd3", "#17232b", "#c5cdd3", "#2c414e", "#ebf7ff", "#223a49", "#274659", "#1b2932", "#000000", "#5998c0" },
       { "#1b2932", "#c5cdd3", "#b3d2e6", "#2a404d", "#c5cdd3", "#5d6e79", "#1b2932", "#5d6e79", "#1b2932" },
-      { "#c5cdd3", "#5e7887", "#c88da2", "#3f848d", "#be856f", "#a88c00", "#72c09f", "#72c09f", "#7068b1", "#7068b1", "#3f848d", "#c37455", "#72b7c0", "#c88da2", "#c88da2", "#72b7c0", "#c37455", "#5998c0", "#72c09f", "#72b7c0", "#b16a4e", "#c88da2" },
-      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+      { "#d3b692", "#5e7887", "#c88da2", "#3f848d", "#be856f", "#b0904f", "#72c09f", "#72c09f", "#7068b1", "#7068b1", "#be856f", "#c37455", "#b0904f", "#c88da2", "#c5cdd3", "#72b7c0", "#c37455", "#5998c0", "#3f8d6c", "#5998c0", "#b16a4e", "#c88da2" },
+      { 0, 2, 1, 0, 2, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
     // liviuschera/noctis 10.43.3, obscuro.json
     { "Noctis Obscuro",
       { "#031417", "#b2cacd", "#031417", "#021012", "#b2cacd", "#021012", "#b2cacd", "#0e6671", "#ebfdff", "#284044", "#0a4952", "#031417", "#000000", "#40d4e7" },
       { "#031417", "#b2cacd", "#85efff", "#083940", "#b2cacd", "#4e6b6e", "#031417", "#4e6b6e", "#031417" },
-      { "#b2cacd", "#5b858b", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
-      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+      { "#e4b781", "#5b858b", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#d67e5c", "#e66533", "#d5971a", "#df769b", "#b2cacd", "#49d6e9", "#e66533", "#49ace9", "#16b673", "#49ace9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 2, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
     // liviuschera/noctis 10.43.3, sereno.json
     { "Noctis Sereno",
       { "#062e32", "#b2cacd", "#062e32", "#052629", "#b2cacd", "#052629", "#b2cacd", "#0e6671", "#ebfdff", "#2a5155", "#0c5963", "#062e32", "#000000", "#40d4e7" },
       { "#062e32", "#b2cacd", "#85efff", "#0a4c54", "#b2cacd", "#4e6b6e", "#062e32", "#4e6b6e", "#062e32" },
-      { "#b2cacd", "#5b858b", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
-      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+      { "#e4b781", "#5b858b", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#d67e5c", "#e66533", "#d5971a", "#df769b", "#b2cacd", "#49d6e9", "#e66533", "#49ace9", "#16b673", "#49ace9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 2, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
     // liviuschera/noctis 10.43.3, uva.json
     { "Noctis Uva",
       { "#292640", "#c5c2d6", "#292640", "#232136", "#c5c2d6", "#232136", "#c5c2d6", "#332e5c", "#edebff", "#373262", "#413979", "#292640", "#000000", "#998ef1" },
       { "#292640", "#c5c2d6", "#bbb3ff", "#403c63", "#c5c2d6", "#5c5973", "#292640", "#5c5973", "#292640" },
-      { "#c5c2d6", "#716c93", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
-      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
+      { "#e4b781", "#716c93", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#d67e5c", "#e66533", "#d5971a", "#df769b", "#c5c2d6", "#49d6e9", "#e66533", "#49ace9", "#16b673", "#49ace9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 2, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
     // liviuschera/noctis 10.43.3, viola.json
     { "Noctis Viola",
       { "#30243d", "#ccbfd9", "#30243d", "#2b2136", "#ccbfd9", "#2b2136", "#ccbfd9", "#472e60", "#edebff", "#483060", "#573877", "#30243d", "#000000", "#bf8ef1" },
       { "#30243d", "#ccbfd9", "#d9b3ff", "#4d3a61", "#ccbfd9", "#665973", "#30243d", "#665973", "#30243d" },
-      { "#ccbfd9", "#7f659a", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#16a3b6", "#e66533", "#49d6e9", "#df769b", "#df769b", "#49d6e9", "#e66533", "#49ace9", "#49e9a6", "#49d6e9", "#e3541c", "#df769b" },
-      { 0, 2, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 0, 1 } },
-    // Monokai: community port "subtheme-dev/monokai-pro" (default theme, 153 stars, MIT). Its 15-colour
-    // palette (colors/default.yaml, "pulled from the official vscode extension") was cross-checked
-    // against an independent port (chromata) and matches. Mapping follows that port's own JetBrains
-    // scheme; the only deviations: its two off-palette hardcodes (#f59762, #f65f87) became palette
-    // orange #fc9867 / red #ff6188, and alternateBase uses its caret-row colour #363337.
+      { "#e4b781", "#7f659a", "#df769b", "#16a3b6", "#d67e5c", "#d5971a", "#49e9a6", "#49e9a6", "#7060eb", "#7060eb", "#d67e5c", "#e66533", "#d5971a", "#df769b", "#ccbfd9", "#49d6e9", "#e66533", "#49ace9", "#16b673", "#49ace9", "#e3541c", "#df769b" },
+      { 0, 2, 1, 0, 2, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
+    // Monokai: Kate "Monokai-Pro-CE" theme. text-styles map by name (Normal, Comment, Keyword/
+    // ControlFlow, Function, DataType italic, String, DecVal/Float, Constant, Attribute,
+    // Preprocessor, Operator, BuiltIn, Variable -> This italic, SpecialChar -> Escape, Error);
+    // categories Kate has no style for follow its custom-styles / One Monokai associations:
+    // Class = Function, Doc/Regex = String, Property = JSON key, Tag = Keyword, Link = markdown
+    // link, Heading = markdown strong/emphasis, bold. Editor: LineNumbers, CurrentLine ->
+    // alternateBase (caret-line tint); selection stays #5b595c (Kate TextSelection #19181a is
+    // the darkest background step and would make a selection near-invisible here).
     { "Monokai",
-      { "#2d2a2e", "#fcfcfa", "#2d2a2e", "#363337", "#fcfcfa", "#363337", "#fcfcfa", "#5b595c", "#fcfcfa", "#403e41", "#5b595c", "#19181a", "#000000", "#78dce8" },
-      { "#2d2a2e", "#fcfcfa", "#fcfcfa", "#5b595c", "#fcfcfa", "#5b595c", "#2d2a2e", "#5b595c", "#2d2a2e" },
-      { "#fcfcfa", "#727072", "#ff6188", "#a9dc76", "#78dce8", "#a9dc76", "#ffd866", "#ffd866", "#ab9df2", "#fc9867", "#fcfcfa",
-        "#ff6188", "#78dce8", "#ffd866", "#ff6188", "#78dce8", "#c1c0c0", "#78dce8", "#ffd866", "#78dce8", "#ff6188", "#a9dc76" },
-      { 0, 2, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 0, 0, 0 } },
+      { "#2d2a2e", "#fcfcfa", "#2d2a2e", "#403e41", "#fcfcfa", "#363337", "#fcfcfa", "#5b595c", "#fcfcfa", "#403e41", "#5b595c", "#19181a", "#000000", "#78dce8" },
+      { "#2d2a2e", "#fcfcfa", "#fcfcfa", "#5b595c", "#fcfcfa", "#909194", "#2d2a2e", "#727072", "#2d2a2e" },
+      { "#fcfcfa", "#939293", "#ff6188", "#a9dc76", "#78dce8", "#a9dc76", "#ffd866", "#ffd866", "#ab9df2", "#ab9df2", "#ff6188", "#ff6188", "#ff6188", "#ff6188", "#fcfcfa", "#78dce8", "#fc9867", "#ab9df2", "#ffd866", "#ab9df2", "#ff6188", "#78dce8" },
+      { 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1 } },
 };
 
 Theme fromSpec(const Spec &s)
@@ -586,6 +596,16 @@ Theme fromSpec(const Spec &s)
     t.selection = col(s.ed[3]);  t.selectionText = col(s.ed[4]);  t.lineNumber = col(s.ed[5]);
     t.lineNumberBackground = col(s.ed[6]);  t.fold = col(s.ed[7]);  t.foldBackground = col(s.ed[8]);
     for (int i = 0; i < Languages::CatCount; ++i) { t.syntax[i] = col(s.syn[i]); t.fontStyle[i] = s.fs[i]; }
+    if (t.name.startsWith(QLatin1String("Noctis"))) {
+        // Noctis associations for the contextual pass (see the table comment
+        // above): class names and support variables take the standout blue
+        // (Link), ALL_CAPS constants the mustard (Attribute), declaration
+        // keywords the orange (Tag). Property/Function/This already match.
+        t.ctxClass = Languages::Link;
+        t.ctxConstant = Languages::Attribute;
+        t.ctxDecl = Languages::Tag;
+        t.ctxSupport = Languages::Link;
+    }
     return t;
 }
 } // namespace

@@ -22,6 +22,16 @@ struct Theme {
     QColor syntax[Languages::CatCount];
     // Font style per category: Languages::FsBold | Languages::FsItalic
     int fontStyle[Languages::CatCount] = {};
+    // Contextual recolour pass (MainWindow.cpp): which category colour each
+    // contextual kind takes. Defaults are the semantic categories; a theme
+    // family whose associations differ overrides them (Noctis, in Theme.cpp).
+    Languages::Cat ctxClass    = Languages::Type;     // class/type names
+    Languages::Cat ctxProperty = Languages::Property; // obj.prop, object keys
+    Languages::Cat ctxFunction = Languages::Function; // calls and definitions
+    Languages::Cat ctxConstant = Languages::Constant; // ALL_CAPS names
+    Languages::Cat ctxDecl     = Languages::Keyword;  // var/let/const/class/function...
+    Languages::Cat ctxThis     = Languages::This;     // this/super/self
+    Languages::Cat ctxSupport  = Languages::Default;  // console/window/document...
 
     // Hue-based "hot swap", applied at runtime on top of ANY theme (built-in, edited or future):
     // every syntax colour that is mostly green becomes the theme's own orange (slightly golden so
