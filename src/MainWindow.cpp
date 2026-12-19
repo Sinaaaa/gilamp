@@ -2506,7 +2506,7 @@ void MainWindow::searchToResults(bool selectionOnly)
     if (!bad) recordSearch(o.text, selectionOnly, hits, truncated);
     ensureResults();
     m_results->setResults(o.text, hits, truncated, bad, selectionOnly ? tr(" (in selection)") : QString());
-    showResultsBar(m_cfg.searchHeightPct, true);             // % of the window, unless already open
+    showResultsBar(m_cfg.searchHeightPct);   // every search recalculates height for the new result count
 }
 
 void MainWindow::applySearchFont()
@@ -2521,7 +2521,7 @@ void MainWindow::toggleSearchPanel()
 {
     if (!m_ed) return;   // actions no-op until the editor exists, like the rest of the menus
     if (m_searchPanel) { hideResults(); m_ed->setFocus(); }
-    else { ensureResults(); showResultsBar(m_cfg.searchHeightPct, false); }   // empty panel is fine
+    else { ensureResults(); showResultsBar(m_cfg.searchHeightPct); }   // empty panel shows "No search results yet."
 }
 
 void MainWindow::hideResults()
@@ -2558,15 +2558,17 @@ void MainWindow::ensureResults()
     installScrollEdgeGrab();   // panel is created lazily, after applyStyles last ran
 }
 
-void MainWindow::showResultsBar(int percent, bool onlyIfHidden)
+void MainWindow::showResultsBar(int percent)
 {
     if (!m_results) return;
     m_searchPanel = true;
-    applyView();   // keep the View menu diamond truthful, even on the early return below
-    // A bar the user dragged down to a sliver counts as "closed" for the next search.
-    if (onlyIfHidden && !m_results->isHidden() && m_results->height() > 30) return;
+    applyView();   // keep the View menu diamond truthful
     m_results->show();
-    const int h = m_split->height(), bar = h * percent / 100;
+    const int h = m_split->height();
+    const int maxBar = h * percent / 100;   // Preferences: Max Height after search
+    // Recalculate on every search, even if the panel is already open or was
+    // dragged to another height: match the new result count, capped at maxBar.
+    const int bar = qMin(maxBar, m_results->contentHeight(maxBar));
     m_split->setSizes({ h - bar, bar });
     positionResultsClose(m_split, m_results);
     QTimer::singleShot(0, this, [this]{ positionResultsClose(m_split, m_results); });   // handle geometry settles
@@ -2664,7 +2666,7 @@ void MainWindow::replaceAll(bool selectionOnly)
         ensureResults();
         m_results->setMessage(tr("Replace \"%1\" with \"%2\"").arg(o.text, m_replDlg->replacement()),
                               tr("Invalid regular expression"));
-        showResultsBar(m_cfg.searchHeightPct, false);
+        showResultsBar(m_cfg.searchHeightPct);
     } else {
         // Brief orange toast instead of the results bar for a successful replace.
         showToast(count == 1 ? tr("Replaced 1 String") : tr("Replaced %1 Strings").arg(count));
@@ -2804,7 +2806,7 @@ void MainWindow::showHistoricalSearch(const QString &query, bool inSelection, co
     ensureResults();
     m_results->setResults(h.query, h.hits, h.truncated, false,
                           h.inSelection ? tr(" (in selection, history)") : tr(" (history)"));
-    showResultsBar(m_cfg.searchHeightPct, true);
+    showResultsBar(m_cfg.searchHeightPct);   // recalculate height for this result count too
 }
 
 // View menu: the state lives in bools and is shown by swapping the label text (U+25C7 off / U+25C6 on).

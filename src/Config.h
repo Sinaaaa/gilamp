@@ -19,7 +19,7 @@ struct Config {
     int     menuMarginV = 3;   // ... and the top/bottom edge, px (0 = text touches the edge)
     QString searchFontFamily = QStringLiteral("Monospace");   // bottom search-results bar
     int     searchFontSize   = 10;
-    int     searchHeightPct  = 20;   // results bar height after a search, % of window
+    int     searchHeightPct  = 20;   // max results bar height after a search, % of window
     static QString path();
     void load();
     void save() const;

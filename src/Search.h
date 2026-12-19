@@ -4,6 +4,7 @@
 #include <QColor>
 #include <QDialog>
 #include <QFont>
+#include <QFontMetrics>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -169,10 +170,13 @@ public:
         lay->setSizeConstraint(QLayout::SetNoConstraint);     // layout must not impose a minimum height
         lay->addLayout(m_head); lay->addWidget(m_list, 1);
 
+        auto *empty = new QListWidgetItem(tr("No search results yet."), m_list);
+        empty->setFlags(Qt::ItemIsEnabled);   // placeholder until the first search, not clickable
         connect(m_close, &QAbstractButton::clicked, this, &SearchResultsPanel::closeRequested);
         const auto fire = [this](QListWidgetItem *it){
-            if (it) emit resultChosen(it->data(Qt::UserRole).toInt(), it->data(Qt::UserRole + 1).toInt(),
-                                      it->data(Qt::UserRole + 2).toInt());
+            if (it && it->data(Qt::UserRole).isValid())   // placeholder/message rows carry no hit
+                emit resultChosen(it->data(Qt::UserRole).toInt(), it->data(Qt::UserRole + 1).toInt(),
+                                  it->data(Qt::UserRole + 2).toInt());
         };
         connect(m_list, &QListWidget::itemClicked, this, fire);
         connect(m_list, &QListWidget::itemActivated, this, fire);
@@ -180,6 +184,26 @@ public:
     // No minimum height: the splitter handle can squeeze the bar down to a sliver.
     QSize minimumSizeHint() const override { return QSize(0, 0); }
     QScrollBar *verticalScrollBar() const { return m_list->verticalScrollBar(); }
+    // Height that exactly fits the title plus every row (at least one row, so an
+    // empty/message panel still opens as a readable strip), for the current
+    // result count. The horizontal bar is 6 px in scrollbarCss(); reserve it
+    // only when rows overflow sideways, otherwise it would sit over the last
+    // row. Measure the new rows directly: the bar range can still describe the
+    // previous search. If the contents already reach cap, the caller clamps
+    // anyway, so skip that check; it then only runs when few enough rows fit
+    // under cap, never over a huge result list.
+    int contentHeight(int cap) const
+    {
+        int rowH = m_list->count() ? m_list->sizeHintForRow(0) : 0;
+        if (rowH <= 0) rowH = m_list->fontMetrics().height() + 2;
+        const int headH = m_title->sizeHint().height()
+                        + m_head->contentsMargins().top() + m_head->contentsMargins().bottom();
+        const int rows = qMax(1, m_list->count());
+        const int fit = headH + rows * rowH + 2 * m_list->frameWidth();
+        if (fit >= cap) return fit;
+        const bool sideways = m_list->sizeHintForColumn(0) > m_list->width() - 2 * m_list->frameWidth();
+        return fit + (sideways ? 6 : 0);
+    }
     // Vertical bar: editor style, theme colours, vertical thickness/min-length divisors from
     // Preferences. Horizontal bar keeps the slim CSS.
     void setScrollStyle(const QString &css, const QColor &track, const QColor &handle,
@@ -229,6 +253,10 @@ public:
             auto *it = new QListWidgetItem(QString::number(h.line + 1).rightJustified(width) + QStringLiteral(": ") + h.text);
             it->setData(Qt::UserRole, h.line); it->setData(Qt::UserRole + 1, h.col); it->setData(Qt::UserRole + 2, h.len);
             m_list->addItem(it);
+        }
+        if (hits.isEmpty() && !badRegex) {
+            auto *empty = new QListWidgetItem(tr("No search results yet."), m_list);
+            empty->setFlags(Qt::ItemIsEnabled);   // placeholder, not clickable
         }
         m_list->setUpdatesEnabled(true);
     }

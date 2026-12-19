@@ -163,7 +163,7 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     auto *menuForm = new QFormLayout; menuForm->addRow(tr("Font:"), m_menuFont); menuForm->addRow(tr("Size:"), m_menuSize);
     menuForm->addRow(tr("Horizontal margin:"), m_menuMarginH); menuForm->addRow(tr("Vertical margin:"), m_menuMarginV);
     auto *searchForm = new QFormLayout; searchForm->addRow(tr("Font:"), m_searchFont); searchForm->addRow(tr("Size:"), m_searchSize);
-    searchForm->addRow(tr("Height after search:"), m_searchHeight);
+    searchForm->addRow(tr("Max Height after search:"), m_searchHeight);
     auto *scrollForm = new QFormLayout;
     scrollForm->addRow(tr("Rubberband scrolling speed:"), m_rbSpeed);
     scrollForm->addRow(tr("Rubberband S. speed multiplier:"), m_rbMult);

@@ -100,7 +100,7 @@ private:
     void replaceOne();
     void replaceAll(bool selectionOnly);
     void ensureResults();
-    void showResultsBar(int percent, bool onlyIfHidden);
+    void showResultsBar(int percent);   // always resize to contents, capped at percent of window
     void applySearchFont();
     void hideResults();
     void toggleSearchPanel();   // View menu / Ctrl+B: show or hide the search results panel
