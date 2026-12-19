@@ -761,8 +761,11 @@ static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteA
                        const std::vector<std::string_view> &classNames)
 {
     const CtxToken &tok = toks[i];
-    const std::string_view w = tok.text;
-    const std::string_view prev = i > 0 ? toks[i - 1].text : std::string_view();
+    // $ is an identifier char (JS), so $self/$MAX_NAME/$HOME arrive with sigil.
+    // Strip it for classification; the paint range still covers the sigil.
+    const auto bare = [](std::string_view s) { return !s.empty() && s[0] == '$' ? s.substr(1) : s; };
+    const std::string_view w = bare(tok.text);
+    const std::string_view prev = i > 0 ? bare(toks[i - 1].text) : std::string_view();
     const bool prevIsIdent = i > 0 && (tok.prevChar == 0 || ctxIsIdentChar((unsigned char)tok.prevChar));
     const bool nextIsIdent = tok.nextChar != 0 && ctxIsIdentChar((unsigned char)tok.nextChar);
 
@@ -1095,21 +1098,27 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
                 && ctxInList(toks[i - 1].text, "class interface enum struct union namespace protocol trait object extension record type impl module package"))
             classNames.push_back(toks[i].text);
 
-    std::array<std::vector<std::pair<intptr_t, intptr_t>>, CtxKindCount> ranges;
+    struct CtxRange { intptr_t pos, len; int kind; };
+    std::vector<CtxRange> ranges;
     for (size_t i = 0; i < toks.size(); ++i) {
         const int kind = ctxClassify(toks, i, text, mode, jsLike, classNames);
         if (kind < 0) continue;
         const Languages::Cat base = Languages::Cat(toks[i].baseCat);
         if (cats[kind] == base && theme.fontStyle[fsCats[kind]] == theme.fontStyle[base])
             continue;   // already that colour and font style; relexing removed any stale paint
-        ranges[kind].emplace_back(toks[i].start, toks[i].end - toks[i].start);
+        ranges.push_back({toks[i].start, toks[i].end - toks[i].start, kind});
     }
-    for (int k = 0; k < CtxKindCount; ++k) {
-        for (const auto &r : ranges[k]) {
-            sci(SCI_STARTSTYLING, uintptr_t(r.first), 0);
-            sci(SCI_SETSTYLING, uintptr_t(r.second), kCtxStyle0 + k);
-        }
+    // Paint in document order, never grouped by kind: SCI_STARTSTYLING rewinds
+    // the styled position to its argument, so painting an early token last
+    // makes the next paint relex from there and overwrite every custom style
+    // after it (second `my` and `print` reverting to keyword pink in Perl).
+    for (const auto &r : ranges) {
+        sci(SCI_STARTSTYLING, uintptr_t(r.pos), 0);
+        sci(SCI_SETSTYLING, uintptr_t(r.len), kCtxStyle0 + r.kind);
     }
+    // Mark the whole scanned range as styled: it was colourised above and the
+    // custom styles are part of that result, so paint must not relex it.
+    sci(SCI_STARTSTYLING, uintptr_t(end), 0);
 }
 
 // Slim, flat scrollbars (Geany-like): no arrow buttons, no outline, a rounded handle coloured from
