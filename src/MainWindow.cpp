@@ -2606,7 +2606,18 @@ void MainWindow::showResultsBar(int percent)
     // panel comes up that much short (half the title line with no rows).
     m_split->setSizes({ qMax(0, h - m_split->handleWidth() - bar), bar });
     positionResultsClose(m_split, m_results);
-    QTimer::singleShot(0, this, [this]{ positionResultsClose(m_split, m_results); });   // handle geometry settles
+    QTimer::singleShot(0, this, [this]{
+        positionResultsClose(m_split, m_results);   // handle geometry settles
+        // The panel is laid out now: if a row is still cut at the bottom (the prediction above is only a
+        // calculation), nudge the height by the missing / extra pixels, once.
+        if (!m_results || !m_results->isVisible()) return;
+        const int delta = m_results->wholeRowCorrection();
+        if (delta == 0) return;
+        const int total = m_split->height() - m_split->handleWidth();
+        const int bar = qBound(1, m_results->height() + delta, total);
+        m_split->setSizes({ qMax(0, total - bar), bar });
+        positionResultsClose(m_split, m_results);
+    });
 }
 
 // Replace

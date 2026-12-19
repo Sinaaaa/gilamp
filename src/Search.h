@@ -276,13 +276,38 @@ public:
                        + 2 * m_list->frameWidth();           // everything except the rows
         const int rows = m_list->count();
         if (rows == 0) return base;
-        const bool sideways = rows > kSidewaysCheckRows
-            || m_list->sizeHintForColumn(0) > m_list->width() - 2 * m_list->frameWidth();
-        const int extra = sideways ? 6 : 0;
-        const int all = base + rows * rowH + extra;
-        if (all <= cap) return all;                           // everything fits under the guideline
+        // Widest row vs. the list width. Once the rows overflow the cap, a vertical bar takes its width off
+        // the viewport, so a row that only just fits the full width still needs the horizontal bar then.
+        const auto wider = [&](int availW) {
+            return rows > kSidewaysCheckRows || m_list->sizeHintForColumn(0) > availW;
+        };
+        const int listW = m_list->width() - 2 * m_list->frameWidth();
+        const bool sidewaysFull = wider(listW);
+        const int allFull = base + rows * rowH + (sidewaysFull ? 6 : 0);
+        if (allFull <= cap) return allFull;                   // everything fits under the guideline
+        QScrollBar *vb = m_list->verticalScrollBar();
+        const int vbW = vb->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, vb);
+        const int extra = (sidewaysFull || wider(listW - vbW)) ? 6 : 0;
         const int n = qMax(1, qRound(double(cap - base - extra) / rowH));   // nearest whole row count
-        return n >= rows ? all : base + n * rowH + extra;
+        return n >= rows ? base + rows * rowH + extra : base + n * rowH + extra;
+    }
+    // Safety net after the panel has been laid out at its new height: measure what is really on screen
+    // (row stride, viewport height) and return the pixels to add (+) or remove (-) so that no row is cut
+    // at the bottom, whatever made the prediction in contentHeight() a little off (font metrics, scroll
+    // bar sizes, styles). 0 when the rows already fit exactly or all of them are visible.
+    int wholeRowCorrection() const
+    {
+        if (layout()) layout()->activate();
+        const int rows = m_list->count();
+        if (rows == 0 || !m_list->isVisible()) return 0;
+        QAbstractItemModel *m = m_list->model();
+        const QRect r0 = m_list->visualRect(m->index(0, 0));
+        const int stride = rows > 1 ? m_list->visualRect(m->index(1, 0)).y() - r0.y() : r0.height();
+        const int vp = m_list->viewport()->height();
+        if (stride <= 0 || rows * stride <= vp) return 0;      // everything is visible
+        const int rem = vp % stride;
+        if (rem == 0) return 0;
+        return rem < stride / 2 + 1 ? -rem : stride - rem;    // cut row: drop the sliver or show the whole row
     }
     // Vertical bar: editor style, theme colours, vertical thickness/min-length divisors from
     // Preferences. Horizontal bar keeps the slim CSS.
