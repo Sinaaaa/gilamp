@@ -45,6 +45,7 @@ add_executable(gilamp
   src/Config.cpp src/Config.h
   src/Languages.cpp src/Languages.h  
   src/Search.h
+  src/ModernStyle.h
   src/ScrollStyle.h
   src/PreferencesDialog.cpp src/PreferencesDialog.h
   src/Theme.cpp src/Theme.h
