@@ -32,6 +32,18 @@ struct Theme {
     Languages::Cat ctxDecl     = Languages::Keyword;  // var/let/const/class/function...
     Languages::Cat ctxThis     = Languages::This;     // this/super/self
     Languages::Cat ctxSupport  = Languages::Default;  // console/window/document...
+    Languages::Cat ctxType     = Languages::Keyword;  // primitive types lexed as keywords (int, void...)
+    // Which category's font style (bold/italic) each contextual kind takes.
+    // Separate from the colour above: Noctis class names take the Link colour
+    // but the Class italic, declaration keywords the Tag colour and no bold.
+    Languages::Cat ctxClassFs    = Languages::Type;   // matches ctxClass colour by default
+    Languages::Cat ctxPropertyFs = Languages::Property;
+    Languages::Cat ctxFunctionFs = Languages::Function;
+    Languages::Cat ctxConstantFs = Languages::Constant;
+    Languages::Cat ctxDeclFs     = Languages::Keyword;
+    Languages::Cat ctxThisFs     = Languages::This;
+    Languages::Cat ctxSupportFs  = Languages::Default;
+    Languages::Cat ctxTypeFs     = Languages::Keyword;
 
     // Hue-based "hot swap", applied at runtime on top of ANY theme (built-in, edited or future):
     // every syntax colour that is mostly green becomes the theme's own orange (slightly golden so

@@ -51,7 +51,7 @@ static const StyleMap kMake[] = {
 static const StyleMap kBash[] = {
     {SCE_SH_ERROR, Error}, {SCE_SH_COMMENTLINE, Comment}, {SCE_SH_NUMBER, Number}, {SCE_SH_WORD, Keyword},
     {SCE_SH_STRING, String}, {SCE_SH_CHARACTER, String}, {SCE_SH_OPERATOR, Operator},
-    {SCE_SH_SCALAR, Default}, {SCE_SH_PARAM, Default}, {SCE_SH_BACKTICKS, Preproc},
+    {SCE_SH_IDENTIFIER, Default}, {SCE_SH_SCALAR, Default}, {SCE_SH_PARAM, Default}, {SCE_SH_BACKTICKS, Preproc},
     {SCE_SH_HERE_DELIM, Preproc}, {SCE_SH_HERE_Q, String},
 };
 static const StyleMap kRust[] = {
@@ -198,6 +198,7 @@ static const StyleMap kMarkup[] = {
     {SCE_HPHP_HSTRING, String}, {SCE_HPHP_SIMPLESTRING, String}, {SCE_HPHP_WORD, Keyword},
     {SCE_HPHP_NUMBER, Number}, {SCE_HPHP_VARIABLE, Default}, {SCE_HPHP_HSTRING_VARIABLE, Default},
     {SCE_HPHP_COMMENT, Comment}, {SCE_HPHP_COMMENTLINE, Comment}, {SCE_HPHP_OPERATOR, Operator},
+    {SCE_HPHP_DEFAULT, Default},   // PHP identifiers/function/class names
 };
 
 // ------------------------------------------------------------------ keywords

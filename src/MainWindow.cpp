@@ -8,7 +8,10 @@
 #include "FilePicker.h"
 #include "FileHistory.h"
 #include <QContextMenuEvent>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QFontMetrics>
+#include <QFontMetricsF>
 #include <QMenu>
 #include <QClipboard>
 #include <QGuiApplication>
@@ -49,6 +52,7 @@
 #include <string>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <functional>
 #include <string_view>
 #include <vector>
@@ -63,7 +67,7 @@
 // Contextual recolour pass (defined after bgr() below): the cpp lexer only
 // distinguishes identifier vs keyword, so kinds like class names, properties
 // and function calls all share one colour. The pass recolours the visible
-// range with INDIC_TEXTFORE indicators, by local context only.
+// range with dedicated custom styles, by local context only.
 static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, const Theme &theme);
 static void scheduleRecolour(QObject *context, ScintillaEditBase *ed, int delayMs, std::function<void()> run);
 
@@ -673,18 +677,49 @@ static intptr_t bgr(unsigned rgb)     { return ((rgb >> 16) & 0xFF) | (rgb & 0xF
 // SCE_C_WORD, so class names, properties, calls and constants cannot be told
 // apart by style alone (that is why Noctis looked flat next to VS Code). This
 // pass scans only the visible lines plus a margin, classifies identifiers and
-// declaration keywords by local context, and paints them with INDIC_TEXTFORE
-// indicators in the theme's ctx* category colours (Theme.h). Strings, comments,
+// declaration keywords by local context, and paints them with dedicated custom
+// styles (kCtxStyle0..) in the theme's ctx* category colours (Theme.h).
+// Custom styles, not INDIC_TEXTFORE indicators: indicators change foreground
+// colour only, so italic/bold could never show on recoloured tokens (class
+// names, this, ALL_CAPS stayed upright while comments slanted). Strings, comments,
 // numbers, types (SCE_C_WORD2) and constants (SCE_C_GLOBALCLASS) are never
 // touched: only SCE_C_IDENTIFIER / SCE_C_WORD tokens are considered, which is
 // also what keeps identifiers inside strings and comments out.
 // Cost is one linear scan of a few KB, scheduled after paint/load/edit/scroll
-// and coalesced, so it is never on the startup or typing path. Indicators
-// outside the visible range keep their last classification and are refreshed
-// when scrolled into view. Only cpp-lexer languages are recoloured; anything
-// else clears the indicators once.
-enum CtxKind { CtxClass, CtxProperty, CtxFunction, CtxConstant, CtxDecl, CtxThis, CtxSupport, CtxKindCount };
-static constexpr int kCtxIndicator0 = 24;   // container indicators are 8..31; nothing else here uses any
+// and coalesced, so it is never on the startup or typing path. The pass
+// relexes the visible range first (SCI_COLOURISE), which resets custom styles
+// back to lexer styles, then repaints them, so classification always reads
+// plain identifier/keyword style bytes. Outside the visible range tokens keep
+// their last classification and are refreshed when scrolled into view. Only
+// Every lexer with clean identifier/keyword/operator token styles is
+// recoloured; anything else just clears the old indicator paint
+// (pre-custom-style versions) once. The non-cpp lexers already split out
+// comments/types/self in places, but class uses, properties, calls, ALL_CAPS,
+// declaration keywords and (python) self are plain identifier/keyword/builtin
+// tokens there too, so the same pass applies with per-lexer token styles.
+// Bash, batch, SQL, CMake, CSS and Makefile get limited rules only: their
+// identifier tokens also cover arguments, table names, values and
+// prerequisites, where the generic class/property rules would misfire.
+// JSON, YAML, props, markdown, diff and XML are not recoloured: no clean
+// identifier token, or the lexer already splits keys/tags/headings itself.
+enum CtxKind { CtxClass, CtxProperty, CtxFunction, CtxConstant, CtxDecl, CtxThis, CtxSupport, CtxType, CtxKindCount };
+enum CtxMode { CtxCpp, CtxPython, CtxLua, CtxRust, CtxRuby, CtxPerl, CtxPowerShell, CtxMarkup,
+               CtxBash, CtxBatch, CtxSql, CtxCMake, CtxCss, CtxMake };
+static constexpr int kCtxStyle0 = 200;      // custom styles 200..207; lexer styles stay below 128, predefined 32..39
+static constexpr int kCtxIndicator0 = 24;   // only used to clear indicator paint from older versions
+
+// Colour category and font-style category per contextual kind (Theme.h).
+static void ctxCats(const Theme &theme, Languages::Cat cats[CtxKindCount], Languages::Cat fsCats[CtxKindCount])
+{
+    cats[CtxClass] = theme.ctxClass;       fsCats[CtxClass] = theme.ctxClassFs;
+    cats[CtxProperty] = theme.ctxProperty; fsCats[CtxProperty] = theme.ctxPropertyFs;
+    cats[CtxFunction] = theme.ctxFunction; fsCats[CtxFunction] = theme.ctxFunctionFs;
+    cats[CtxConstant] = theme.ctxConstant; fsCats[CtxConstant] = theme.ctxConstantFs;
+    cats[CtxDecl] = theme.ctxDecl;         fsCats[CtxDecl] = theme.ctxDeclFs;
+    cats[CtxThis] = theme.ctxThis;         fsCats[CtxThis] = theme.ctxThisFs;
+    cats[CtxSupport] = theme.ctxSupport;   fsCats[CtxSupport] = theme.ctxSupportFs;
+    cats[CtxType] = theme.ctxType;         fsCats[CtxType] = theme.ctxTypeFs;
+}
 
 static bool ctxIsIdentStart(unsigned char c) { return std::isalpha(c) || c == '_' || c == '$' || c >= 0x80; }
 static bool ctxIsIdentChar(unsigned char c)  { return std::isalnum(c) || c == '_' || c == '$' || c >= 0x80; }
@@ -715,12 +750,14 @@ struct CtxToken {
     intptr_t start = 0, end = 0;   // document positions
     int relStart = 0, relEnd = 0;  // offsets into the scanned text
     int style = 0;
+    int role = 0;   // 0 identifier, 1 keyword, 2 builtin (python word2)
+    int baseCat = 0;   // Languages::Cat the lexer style already paints, for the skip check
     std::string_view text;
     char prevChar = 0, nextChar = 0;   // previous/next significant char, 0 if none or not an operator
     bool prevArrow = false, prevScope = false, nextScope = false, lineStart = false;
 };
 
-static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteArray &text, bool jsLike,
+static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteArray &text, CtxMode mode, bool jsLike,
                        const std::vector<std::string_view> &classNames)
 {
     const CtxToken &tok = toks[i];
@@ -729,29 +766,123 @@ static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteA
     const bool prevIsIdent = i > 0 && (tok.prevChar == 0 || ctxIsIdentChar((unsigned char)tok.prevChar));
     const bool nextIsIdent = tok.nextChar != 0 && ctxIsIdentChar((unsigned char)tok.nextChar);
 
-    if (tok.style == SCE_C_WORD) {
+    // Limited-rule lexers: identifier tokens cover too much for generic rules.
+    if (mode == CtxBash) {
+        if (tok.role == 1)
+            return ctxInList(w, "function local export declare readonly typeset") ? CtxDecl : -1;
+        if (tok.style == SCE_SH_SCALAR || tok.style == SCE_SH_PARAM)
+            return ctxAllCaps(w) ? CtxConstant : -1;   // $HOME, ${PATH}
+        if (tok.nextChar == '=')
+            return ctxAllCaps(w) ? CtxConstant : -1;   // assignment name, not a command
+        if (prevIsIdent && ctxInList(prev, "export local declare readonly typeset"))
+            return ctxAllCaps(w) ? CtxConstant : -1;
+        if (prevIsIdent && prev == "function") return CtxFunction;
+        if (tok.lineStart || tok.prevChar == ';' || tok.prevChar == '|' || tok.prevChar == '&' || tok.prevChar == '('
+                || (prevIsIdent && ctxInList(prev, "then do else elif time command exec sudo env xargs nice nohup")))
+            return CtxFunction;   // command position; arguments keep Default
+        return -1;
+    }
+    if (mode == CtxBatch) {
+        if (tok.role == 1) return -1;
+        if (prevIsIdent && ctxInList(prev, "call goto")) return CtxFunction;
+        if (tok.nextChar == '=') return ctxAllCaps(w) ? CtxConstant : CtxProperty;
+        return -1;
+    }
+    if (mode == CtxSql) {
+        if (tok.role == 1) return -1;   // types already have their own style
+        if (prevIsIdent && ctxInList(prev, "from join into update table view index FROM JOIN INTO UPDATE TABLE VIEW INDEX"))
+            return CtxClass;   // table/view name
+        if (tok.nextChar == '(') return CtxFunction;
+        if (tok.prevChar == '.') return CtxProperty;   // table.column
+        if (prevIsIdent && ctxInList(prev, "as AS")) return CtxProperty;   // alias
+        return -1;
+    }
+    if (mode == CtxCMake)   // only ${VAR} variable tokens are considered
+        return ctxAllCaps(w) ? CtxConstant : CtxProperty;
+    if (mode == CtxCss) {
+        if (tok.style == SCE_CSS_VARIABLE) return CtxProperty;   // --custom, $scss, @less
+        return tok.nextChar == '(' ? CtxFunction : -1;   // rgb(), var(), calc(); other values stay Constant
+    }
+    if (mode == CtxMake)   // identifier is Property already; only ALL_CAPS variables stand out
+        return ctxAllCaps(w) ? CtxConstant : -1;
+
+    if (tok.role == 2) {   // python builtins: self/cls and builtin types are not Builtin-coloured in VS Code
+        if (ctxInList(w, "self cls")) return CtxThis;
+        if (ctxInList(w, "bool bytes bytearray complex dict float frozenset int list memoryview object range set str tuple type"))
+            return CtxClass;
+        return -1;
+    }
+    if (tok.role == 1) {   // keyword token
         if (ctxInList(w, "this super self Self")) return CtxThis;
+        if (mode == CtxPython && ctxInList(w, "True False None")) return CtxConstant;
+        if (mode == CtxRuby && ctxInList(w, "nil true false")) return CtxConstant;
+        if (mode == CtxPerl && w == "undef") return CtxConstant;
+        if (mode == CtxPerl && ctxInList(w, "print say open close chomp chop split join push pop shift unshift "
+                                            "keys values each exists delete defined bless tied tie scalar wantarray"))
+            return CtxFunction;   // builtin functions lex as keywords in perl
+        if (mode == CtxMarkup && ctxInList(w, "true false null")) return CtxConstant;
+        if (ctxInList(w, "bool char char8_t char16_t char32_t double float int long short signed unsigned void wchar_t "
+                         "auto _Bool num dynamic string array object mixed iterable callable never"))
+            return CtxType;   // primitive types lexed as keywords; default theme association is Keyword, so no change there
         if (ctxInList(w, "var let const class interface enum struct union namespace typedef typealias "
-                         "function func fun trait protocol extension record object val type constructor"))
+                         "function func fun trait protocol extension record object val type constructor "
+                         "def local fn impl mod final module sub package my our state filter workflow"))
             return CtxDecl;
         return -1;   // control-flow and other keywords keep the Keyword colour
     }
-    // SCE_C_IDENTIFIER from here on
+    // identifier token from here on
+    if (mode == CtxRuby && (tok.style == SCE_RB_INSTANCE_VAR || tok.style == SCE_RB_CLASS_VAR))
+        return CtxProperty;   // @name, @@name
+    if (mode == CtxRuby && tok.style == SCE_RB_GLOBAL)
+        return ctxAllCaps(w) ? CtxConstant : CtxProperty;
+    if (mode == CtxPerl && tok.style != SCE_PL_IDENTIFIER) {   // $scalar, @array, %hash
+        if (ctxInList(w, "self this")) return CtxThis;
+        return ctxAllCaps(w) ? CtxConstant : -1;
+    }
+    if (mode == CtxPowerShell && tok.style == SCE_POWERSHELL_VARIABLE) {
+        if (w == "this") return CtxThis;
+        if (ctxInList(w, "true false null")) return CtxConstant;
+        if (w == "env") return CtxSupport;
+        return ctxAllCaps(w) ? CtxConstant : -1;
+    }
+    if (mode == CtxMarkup && tok.style == SCE_HPHP_VARIABLE) {
+        if (w == "this") return CtxThis;
+        return ctxAllCaps(w) ? CtxConstant : -1;
+    }
+    if (mode == CtxRuby && ctxInList(w, "puts print p require require_relative attr_accessor attr_reader attr_writer "
+                                        "include extend prepend lambda proc loop raise frozen"))
+        return CtxFunction;   // ruby lexer has no builtin word list, these are plain identifiers
+    if (mode == CtxMarkup && ctxInList(w, "true false null undefined NaN Infinity"))
+        return CtxConstant;   // embedded JS: not in the HJ keyword list
+    if (mode == CtxPowerShell && ctxCapitalized(w)
+            && (tok.prevChar == '[' || (tok.prevChar == '.' && (tok.nextChar == ']' || tok.nextChar == ':'))))
+        return CtxClass;   // [System.Console], [String]
     if (tok.prevChar != '.' && !tok.prevScope
             && std::find(classNames.begin(), classNames.end(), w) != classNames.end())
         return CtxClass;   // defined as a class/type in the visible range: Person.about(), let p = Person
     if (jsLike && tok.nextChar == '.' && ctxInList(w, "console window document globalThis process require module exports __dirname __filename"))
         return CtxSupport;
-    if (prevIsIdent && ctxInList(prev, "class interface enum struct union namespace protocol trait object extension record type new extends implements"))
+    if (prevIsIdent && ctxInList(prev, "class interface enum struct union namespace protocol trait object extension record type new extends implements impl module package"))
         return CtxClass;
     if (prevIsIdent && ctxCapitalized(w) && ctxInList(prev, "instanceof is as on"))
         return CtxClass;
-    if (prevIsIdent && ctxInList(prev, "function func fn def"))
+    if (prevIsIdent && ctxInList(prev, "function func fn def sub filter"))
         return CtxFunction;
+    if (mode == CtxPerl && tok.nextChar == '=') {   // hash key: name => value
+        const std::string_view rest(text.constData() + tok.relEnd,
+                                    size_t(std::min<int>(text.size(), tok.relEnd + 8) - tok.relEnd));
+        if (rest.find("=>") != std::string_view::npos) return CtxProperty;
+    }
     if (w == "constructor" && tok.nextChar == '(' && (tok.lineStart || tok.prevChar == '{' || tok.prevChar == ';' || tok.prevChar == '}'))
         return CtxDecl;
     if (ctxAllCaps(w) && tok.nextChar != '(')
         return CtxConstant;
+    if ((mode == CtxPython || mode == CtxLua) && tok.nextChar == '='
+            && (tok.prevChar == '(' || tok.prevChar == '{' || tok.prevChar == ',' || tok.prevChar == ';' || tok.lineStart))
+        return CtxProperty;   // python kwarg / lua table key: name=value
+    if ((mode == CtxPython || mode == CtxRust) && ctxCapitalized(w) && tok.nextChar == '('
+            && tok.prevChar != '.')
+        return CtxClass;   // Person(...) / Some(...): class or variant constructor, not a plain call
     if (tok.prevArrow || tok.prevChar == '.')
         return tok.nextChar == '(' ? CtxFunction : CtxProperty;
     if (tok.prevScope)
@@ -776,7 +907,9 @@ static int ctxClassify(const std::vector<CtxToken> &toks, size_t i, const QByteA
             return CtxClass;   // attribute/annotation: [Foo], @Foo handled by prevChar '@' below
         if (tok.prevChar == '@')
             return CtxClass;
-        if (nextIsIdent && i + 1 < toks.size() && toks[i + 1].style == SCE_C_IDENTIFIER)
+        if (tok.prevChar == '}' && tok.nextChar == ';')
+            return CtxClass;   // typedef struct { ... } Person;
+        if (nextIsIdent && i + 1 < toks.size() && toks[i + 1].role == 0)
             return CtxClass;   // type declaration: Person p;
     }
     if (tok.nextChar == '=' && (tok.lineStart || tok.prevChar == '{' || tok.prevChar == ';' || tok.prevChar == '}'
@@ -815,8 +948,54 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
     };
 
     const intptr_t length = sci(SCI_GETLENGTH);
-    if (!lang || std::strcmp(lang->lexer, "cpp") != 0 || length > 8 * 1024 * 1024) {
-        clearRange(0, length);   // not a cpp-lexer language (or huge): no contextual colours
+    CtxMode mode = CtxCpp;
+    std::vector<int> identStyles = {SCE_C_IDENTIFIER}, wordStyles = {SCE_C_WORD},
+                     builtinStyles, operatorStyles = {SCE_C_OPERATOR};
+    const auto lexerIs = [lang](const char *name) { return lang && std::strcmp(lang->lexer, name) == 0; };
+    if (lexerIs("python")) {
+        mode = CtxPython; identStyles = {SCE_P_IDENTIFIER}; wordStyles = {SCE_P_WORD};
+        builtinStyles = {SCE_P_WORD2}; operatorStyles = {SCE_P_OPERATOR};
+    } else if (lexerIs("lua")) {
+        mode = CtxLua; identStyles = {SCE_LUA_IDENTIFIER}; wordStyles = {SCE_LUA_WORD}; operatorStyles = {SCE_LUA_OPERATOR};
+    } else if (lexerIs("rust")) {
+        mode = CtxRust; identStyles = {SCE_RUST_IDENTIFIER}; wordStyles = {SCE_RUST_WORD}; operatorStyles = {SCE_RUST_OPERATOR};
+    } else if (lexerIs("ruby")) {
+        mode = CtxRuby; wordStyles = {SCE_RB_WORD}; operatorStyles = {SCE_RB_OPERATOR};
+        identStyles = {SCE_RB_IDENTIFIER, SCE_RB_WORD_DEMOTED, SCE_RB_INSTANCE_VAR, SCE_RB_CLASS_VAR, SCE_RB_GLOBAL};
+    } else if (lexerIs("perl")) {
+        mode = CtxPerl; wordStyles = {SCE_PL_WORD}; operatorStyles = {SCE_PL_OPERATOR, SCE_PL_PUNCTUATION};
+        identStyles = {SCE_PL_IDENTIFIER, SCE_PL_SCALAR, SCE_PL_ARRAY, SCE_PL_HASH, SCE_PL_SYMBOLTABLE};
+    } else if (lexerIs("powershell")) {
+        mode = CtxPowerShell; wordStyles = {SCE_POWERSHELL_KEYWORD}; operatorStyles = {SCE_POWERSHELL_OPERATOR};
+        identStyles = {SCE_POWERSHELL_IDENTIFIER, SCE_POWERSHELL_VARIABLE};
+    } else if (lexerIs("hypertext")) {
+        // Embedded JS (SCE_HJ_*) and PHP (SCE_HPHP_*) in one file; HTML text and
+        // tags use SCE_H_* styles and are never considered.
+        mode = CtxMarkup; wordStyles = {SCE_HJ_KEYWORD, SCE_HPHP_WORD};
+        operatorStyles = {SCE_HJ_SYMBOLS, SCE_HPHP_OPERATOR};
+        identStyles = {SCE_HJ_WORD, SCE_HPHP_DEFAULT, SCE_HPHP_VARIABLE};
+    } else if (lexerIs("bash")) {
+        mode = CtxBash; wordStyles = {SCE_SH_WORD}; operatorStyles = {SCE_SH_OPERATOR};
+        identStyles = {SCE_SH_IDENTIFIER, SCE_SH_SCALAR, SCE_SH_PARAM};
+    } else if (lexerIs("batch")) {
+        mode = CtxBatch; identStyles = {SCE_BAT_IDENTIFIER}; wordStyles = {SCE_BAT_WORD}; operatorStyles = {SCE_BAT_OPERATOR};
+    } else if (lexerIs("sql")) {
+        mode = CtxSql; identStyles = {SCE_SQL_IDENTIFIER}; wordStyles = {SCE_SQL_WORD}; operatorStyles = {SCE_SQL_OPERATOR};
+    } else if (lexerIs("cmake")) {
+        mode = CtxCMake; identStyles = {SCE_CMAKE_VARIABLE, SCE_CMAKE_STRINGVAR}; wordStyles.clear(); operatorStyles.clear();
+    } else if (lexerIs("css")) {
+        mode = CtxCss; identStyles = {SCE_CSS_VALUE, SCE_CSS_VARIABLE}; wordStyles.clear(); operatorStyles = {SCE_CSS_OPERATOR};
+    } else if (lexerIs("makefile")) {
+        mode = CtxMake; identStyles = {SCE_MAKE_IDENTIFIER}; wordStyles.clear(); operatorStyles = {SCE_MAKE_OPERATOR};
+    } else if (!lexerIs("cpp")) {
+        clearRange(0, length);   // json/yaml/props/markdown/diff/xml: no contextual colours
+        return;
+    }
+    const auto inStyles = [](const std::vector<int> &styles, int style) {
+        return std::find(styles.begin(), styles.end(), style) != styles.end();
+    };
+    if (length > 8 * 1024 * 1024) {
+        clearRange(0, length);
         return;
     }
     const intptr_t lineCount = sci(SCI_GETLINECOUNT);
@@ -838,13 +1017,9 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
 
     sci(SCI_COLOURISE, uintptr_t(start), end);   // style bytes must exist before we trust them
 
-    const Languages::Cat cats[CtxKindCount] = { theme.ctxClass, theme.ctxProperty, theme.ctxFunction,
-                                                theme.ctxConstant, theme.ctxDecl, theme.ctxThis, theme.ctxSupport };
-    for (int k = 0; k < CtxKindCount; ++k) {
-        sci(SCI_INDICSETSTYLE, uintptr_t(kCtxIndicator0 + k), INDIC_TEXTFORE);
-        sci(SCI_INDICSETFORE, uintptr_t(kCtxIndicator0 + k), bgr(theme.syntax[cats[k]]));
-    }
-    clearRange(start, end);
+    Languages::Cat cats[CtxKindCount], fsCats[CtxKindCount];
+    ctxCats(theme, cats, fsCats);
+    clearRange(start, end);   // old indicator paint, if any; custom styles were reset by SCI_COLOURISE above
 
     QByteArray text;
     text.reserve(int(end - start));
@@ -867,18 +1042,24 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
         int j = i + 1;
         while (j < n && ctxIsIdentChar((unsigned char)s[j])) ++j;
         const int style = int(sci(SCI_GETSTYLEAT, uintptr_t(start + i)));
-        if (style == SCE_C_IDENTIFIER || style == SCE_C_WORD) {
+        if (inStyles(identStyles, style) || inStyles(wordStyles, style) || inStyles(builtinStyles, style)) {
             CtxToken tok;
             tok.start = start + i; tok.end = start + j;
             tok.relStart = i; tok.relEnd = j;
             tok.style = style;
+            tok.role = inStyles(wordStyles, style) ? 1 : (inStyles(builtinStyles, style) ? 2 : 0);
+            tok.baseCat = tok.role == 1 ? Languages::Keyword
+                        : tok.role == 2 ? Languages::Builtin : Languages::Default;
+            if (style == SCE_CSS_VALUE) tok.baseCat = Languages::Constant;
+            if (style == SCE_MAKE_IDENTIFIER) tok.baseCat = Languages::Property;
+            if (style == SCE_RB_WORD_DEMOTED) tok.baseCat = Languages::Keyword;
             tok.text = std::string_view(s + i, size_t(j - i));
             int p = i - 1;
             while (p >= 0 && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r' || s[p] == '\n')) --p;
             if (p >= 0) {
                 if (ctxIsIdentChar((unsigned char)s[p]))
                     tok.prevChar = s[p];
-                else if (sci(SCI_GETSTYLEAT, uintptr_t(start + p)) == SCE_C_OPERATOR) {
+                else if (inStyles(operatorStyles, int(sci(SCI_GETSTYLEAT, uintptr_t(start + p))))) {
                     tok.prevChar = s[p];
                     tok.prevArrow = s[p] == '>' && p > 0 && s[p - 1] == '-';
                     tok.prevScope = s[p] == ':' && p > 0 && s[p - 1] == ':';
@@ -889,7 +1070,7 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
             if (q < n) {
                 if (ctxIsIdentChar((unsigned char)s[q]))
                     tok.nextChar = s[q];
-                else if (sci(SCI_GETSTYLEAT, uintptr_t(start + q)) == SCE_C_OPERATOR) {
+                else if (inStyles(operatorStyles, int(sci(SCI_GETSTYLEAT, uintptr_t(start + q))))) {
                     tok.nextChar = s[q];
                     tok.nextScope = s[q] == ':' && q + 1 < n && s[q + 1] == ':';
                 }
@@ -904,28 +1085,30 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
 
     const bool jsLike = std::strcmp(lang->name, "JavaScript") == 0
                      || std::strcmp(lang->name, "QML") == 0
-                     || std::strcmp(lang->name, "Groovy") == 0;
+                     || std::strcmp(lang->name, "Groovy") == 0
+                     || mode == CtxMarkup;   // embedded JS support objects
     // Class/type names defined in the scanned range, so bare uses (Person.about)
     // colour as classes without colouring every Capitalized variable (John.length).
     std::vector<std::string_view> classNames;
     for (size_t i = 1; i < toks.size(); ++i)
-        if (toks[i].style == SCE_C_IDENTIFIER
-                && ctxInList(toks[i - 1].text, "class interface enum struct union namespace protocol trait object extension record type"))
+        if (toks[i].role == 0
+                && ctxInList(toks[i - 1].text, "class interface enum struct union namespace protocol trait object extension record type impl module package"))
             classNames.push_back(toks[i].text);
 
     std::array<std::vector<std::pair<intptr_t, intptr_t>>, CtxKindCount> ranges;
     for (size_t i = 0; i < toks.size(); ++i) {
-        const int kind = ctxClassify(toks, i, text, jsLike, classNames);
+        const int kind = ctxClassify(toks, i, text, mode, jsLike, classNames);
         if (kind < 0) continue;
-        const Languages::Cat base = toks[i].style == SCE_C_WORD ? Languages::Keyword : Languages::Default;
-        if (cats[kind] == base) continue;   // already that colour; the clear above removed any stale paint
+        const Languages::Cat base = Languages::Cat(toks[i].baseCat);
+        if (cats[kind] == base && theme.fontStyle[fsCats[kind]] == theme.fontStyle[base])
+            continue;   // already that colour and font style; relexing removed any stale paint
         ranges[kind].emplace_back(toks[i].start, toks[i].end - toks[i].start);
     }
     for (int k = 0; k < CtxKindCount; ++k) {
-        if (ranges[k].empty()) continue;
-        sci(SCI_SETINDICATORCURRENT, uintptr_t(kCtxIndicator0 + k));
-        for (const auto &r : ranges[k])
-            sci(SCI_INDICATORFILLRANGE, uintptr_t(r.first), r.second);
+        for (const auto &r : ranges[k]) {
+            sci(SCI_STARTSTYLING, uintptr_t(r.first), 0);
+            sci(SCI_SETSTYLING, uintptr_t(r.second), kCtxStyle0 + k);
+        }
     }
 }
 
@@ -986,6 +1169,54 @@ void MainWindow::syncHScrollInset()
     applyEditorScrollStyle(m_ed, m_theme, m_hInset, m_cfg);
 }
 
+// Italic styles need an italic face. If the chosen editor font has none (Fira Code
+// is the usual culprit: regular/bold only), Qt/fontconfig matching quietly returns
+// the upright face and SCI_STYLESETITALIC appears to do nothing, while bold works
+// because a bold face exists. In that case borrow the closest-width installed
+// monospace family that does have an italic, for italic styles only. When the
+// chosen font has its own italic this returns it unchanged and nothing changes.
+static QString italicFamilyFor(const QString &family, int size)
+{
+    // applyStyles runs on every theme/language change; scanning font families
+    // each time would be wasteful, so cache on (family, size).
+    static QString cachedFamily, cachedResult;
+    static int cachedSize = -1;
+    if (family == cachedFamily && size == cachedSize)
+        return cachedResult;
+    const auto hasItalic = [](const QString &fam) {
+        for (const QString &style : QFontDatabase::styles(fam))
+            if (style.contains(QLatin1String("Italic"), Qt::CaseInsensitive)
+                    || style.contains(QLatin1String("Oblique"), Qt::CaseInsensitive))
+                return true;
+        return false;
+    };
+    QString result = family;
+    if (!hasItalic(family) && !hasItalic(QFontInfo(QFont(family)).family())) {
+        // second check above resolves aliases like "Monospace"
+        const QString probe = QStringLiteral("MMMMMMMMMM");
+        const double target = QFontMetricsF(QFont(family, size)).horizontalAdvance(probe);
+        QString best;
+        double bestScore = 1e9;
+        for (const QString &fam : QFontDatabase::families()) {
+            if (fam == family || !QFontDatabase::isFixedPitch(fam) || !hasItalic(fam))
+                continue;
+            double score = std::abs(QFontMetricsF(QFont(fam, size)).horizontalAdvance(probe) - target);
+            // prefer families that look like code fonts over e.g. a mono CJK fallback
+            if (!fam.contains(QLatin1String("Mono"), Qt::CaseInsensitive)
+                    && !fam.contains(QLatin1String("Code"), Qt::CaseInsensitive)
+                    && !fam.contains(QLatin1String("Console"), Qt::CaseInsensitive))
+                score += 4.0;
+            if (score < bestScore) { bestScore = score; best = fam; }
+        }
+        if (!best.isEmpty())
+            result = best;
+    }
+    cachedFamily = family;
+    cachedSize = size;
+    cachedResult = result;
+    return result;
+}
+
 void MainWindow::applyStyles()
 {
     if (!m_ed) return;
@@ -1039,6 +1270,8 @@ void MainWindow::applyStyles()
     sci(SCI_STYLESETFORE, STYLE_FOLDDISPLAYTEXT, lineCol);
 
     // Language colours
+    const QString italicFam = italicFamilyFor(m_cfg.fontFamily, m_cfg.fontSize);
+    const QByteArray italicFamUtf8 = italicFam.toUtf8();
     if (m_lang) {
         for (int i = 0; i < m_lang->nStyles; ++i) {
             const auto &sm = m_lang->styles[i];
@@ -1048,6 +1281,26 @@ void MainWindow::applyStyles()
             const int fs = sm.fs >= 0 ? sm.fs : m_theme.fontStyle[sm.cat];
             sci(SCI_STYLESETBOLD, sm.style, (fs & Languages::FsBold) ? 1 : 0);
             sci(SCI_STYLESETITALIC, sm.style, (fs & Languages::FsItalic) ? 1 : 0);
+            // STYLECLEARALL above reset every style to the editor font; italic styles
+            // may need the fallback family (see italicFamilyFor) to actually slant.
+            if ((fs & Languages::FsItalic) && italicFam != m_cfg.fontFamily)
+                sci(SCI_STYLESETFONT, sm.style, reinterpret_cast<intptr_t>(italicFamUtf8.constData()));
+        }
+    }
+    // Contextual-pass custom styles (see recolourVisible): colour from the
+    // ctx* category, bold/italic from the ctx*Fs category. STYLECLEARALL above
+    // already gave them the editor font, size and background.
+    {
+        Languages::Cat cats[CtxKindCount], fsCats[CtxKindCount];
+        ctxCats(m_theme, cats, fsCats);
+        for (int k = 0; k < CtxKindCount; ++k) {
+            const int style = kCtxStyle0 + k;
+            const int fs = m_theme.fontStyle[fsCats[k]];
+            sci(SCI_STYLESETFORE, style, bgr(m_theme.syntax[cats[k]]));
+            sci(SCI_STYLESETBOLD, style, (fs & Languages::FsBold) ? 1 : 0);
+            sci(SCI_STYLESETITALIC, style, (fs & Languages::FsItalic) ? 1 : 0);
+            if ((fs & Languages::FsItalic) && italicFam != m_cfg.fontFamily)
+                sci(SCI_STYLESETFONT, style, reinterpret_cast<intptr_t>(italicFamUtf8.constData()));
         }
     }
     const QString sbCss = scrollbarCss(m_theme);
@@ -1476,7 +1729,7 @@ void MainWindow::doNewFile()
     watchCurrentPath();
     updateLineMargin();
     updateTitle();
-    scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });   // plain text now: clears any indicators left over
+    scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });   // plain text now: no contextual paint
 }
 
 void MainWindow::openFile()

@@ -605,6 +605,15 @@ Theme fromSpec(const Spec &s)
         t.ctxConstant = Languages::Attribute;
         t.ctxDecl = Languages::Tag;
         t.ctxSupport = Languages::Link;
+        t.ctxType = Languages::Type;   // primitive types: orange italic, not keyword pink bold
+        // Font styles: class/support/ALL_CAPS/this italic (Class, Attribute
+        // and This categories are italic in the Noctis fs row), declaration
+        // keywords upright (Tag), not the bold Keyword style they lex as.
+        t.ctxClassFs = Languages::Class;
+        t.ctxConstantFs = Languages::Attribute;
+        t.ctxDeclFs = Languages::Tag;
+        t.ctxSupportFs = Languages::Class;
+        t.ctxTypeFs = Languages::Type;
     }
     return t;
 }
