@@ -442,9 +442,16 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             if (!m_rbDown || !(me->buttons() & Qt::LeftButton)) break;
             // Pixel mode shifts the viewport up by m_rbOffsetPx, so event y is
             // offset from visible-area y; judge and store in visible coords.
-            const int y = int(me->position().y()) - (m_rbPixel ? m_rbOffsetPx : 0);
+            int y = int(me->position().y()) - (m_rbPixel ? m_rbOffsetPx : 0);
             const int visibleH = m_rbPixel ? m_rbVpGeom.height()
                                            : m_ed->viewport()->height();
+            // Hysteresis: queued moves are corrected with the current pixel
+            // offset, not the offset when the event was generated, so a
+            // pointer just outside the edge can read as just inside. That
+            // stopped and restarted the drag, resetting the gear clock.
+            // Within 4 px inside an edge still counts as outside.
+            if (m_rbScrolling && y >= 0 && y < visibleH && (y < 4 || y >= visibleH - 4))
+                y = y < 4 ? -1 : visibleH;
             if (y < 0 || y >= visibleH) {    // dragging beyond the top/bottom edge
                 const QPoint pos(int(me->position().x()), y);
                 if (!m_rbScrolling) rubberStart(pos);
@@ -702,6 +709,8 @@ void MainWindow::rubberStart(const QPoint &pos)
     m_rbMouseDirty = false;
     m_rbAccum = 0;
     m_rbClock.start();
+    m_rbLastTickT = 0;
+    m_rbNoButtonTicks = 0;
     m_ed->setProperty("gilampSuppressRecolour", true);
 
     // No fold-block relation highlight for the drag: with marker highlight
@@ -896,8 +905,19 @@ void MainWindow::rubberRenderSchedule()
 {
     if (!m_rbScrolling || !m_rbRenderTimer) return;
     const double now = m_rbClock.nsecsElapsed() / 1e9;
-    if (m_rbNextRenderT <= now)   // stalled: restart the grid, never burst catch-up renders
-        m_rbNextRenderT = now + m_rbRenderInterval;
+    if (m_rbNextRenderT <= now) {
+        // Behind schedule, usually paint longer than the frame interval.
+        // Render again promptly: adding another interval here made the
+        // tick period paint + interval while each tick advanced only one
+        // interval, so the scroll ran far under the configured speed.
+        // Only a long stall resets the grid, against catch-up bursts.
+        if (now - m_rbNextRenderT > 0.25)
+            m_rbNextRenderT = now + m_rbRenderInterval;
+        else {
+            m_rbRenderTimer->start(1);
+            return;
+        }
+    }
     const int ms = int(std::ceil((m_rbNextRenderT - now) * 1000.0));
     m_rbRenderTimer->start(std::max(1, ms));
 }
@@ -906,7 +926,13 @@ void MainWindow::rubberRenderTick()
 {
     if (!m_ed || !m_rbScrolling) return;
     m_rbNextRenderT += m_rbRenderInterval;   // deadline grid: timer jitter does not accumulate
-    const bool painted = rubberStep(m_rbRenderInterval);
+    // Integrate real elapsed time, not the nominal interval: when ticks
+    // arrive late the scroll must still cover the configured lines per
+    // second. Capped at three intervals so a long stall does not jump.
+    const double now = m_rbClock.nsecsElapsed() / 1e9;
+    const double dt = std::clamp(now - m_rbLastTickT, 0.0, 3.0 * m_rbRenderInterval);
+    m_rbLastTickT = now;
+    const bool painted = rubberStep(dt);
     if (m_rbScrolling) {
         rubberCommitFrame(painted);
         rubberRenderSchedule();
@@ -914,13 +940,20 @@ void MainWindow::rubberRenderTick()
 }
 
 // Two speeds only: speed 1 (lines/s) until the scroll has run for 3 s, then speed 1 * multiplier.
-// Mouse distance and mouse speed are ignored on purpose. Each render integrates exactly one
-// nominal frame interval, so cadence is locked to the render grid and timer jitter cannot
-// phase-slip the line steps; a stalled UI slows the scroll briefly instead of jumping.
+// Mouse distance and mouse speed are ignored on purpose. Each render integrates the real
+// elapsed time since the previous tick (capped in rubberRenderTick), so the configured
+// lines per second hold even when paint makes ticks arrive late.
 bool MainWindow::rubberStep(double dt)
 {
     if (!m_ed || !m_rbScrolling) { rubberStop(); return false; }
-    if (!(QGuiApplication::mouseButtons() & Qt::LeftButton)) { rubberStop(); m_rbDown = false; return false; }
+    if (!(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+        // Debounce: one tick reading no button used to kill the drag and
+        // clear m_rbDown, handing over to Scintilla autoscroll with no
+        // recovery. A genuinely missed release still stops within 8 ticks.
+        if (++m_rbNoButtonTicks >= 8) { rubberStop(); m_rbDown = false; }
+        return false;
+    }
+    m_rbNoButtonTicks = 0;
     QWidget *vp = m_ed->viewport();
     const QPoint p = m_rbMouse;   // event position, not QCursor::pos() (clamped/stale at the surface edge on Wayland)
     const int visibleH = m_rbPixel ? m_rbVpGeom.height() : vp->height();
@@ -949,7 +982,25 @@ bool MainWindow::rubberStep(double dt)
         sci(SCI_LINESCROLL, 0, m_rbPixel ? whole : dir * whole);
         const bool moved = sci(SCI_GETFIRSTVISIBLELINE) != before;
         needApply = needApply || moved;   // at the document end, nothing to redo
-        if (!moved && dir > 0 && m_rbPixel) {
+        bool atScrollEnd = false;
+        if (!moved) {
+            if (dir < 0) atScrollEnd = before <= 0;
+            else {
+                const intptr_t lineCount = sci(SCI_GETLINECOUNT);
+                const intptr_t totalDisplay = lineCount > 0
+                    ? sci(SCI_VISIBLEFROMDOCLINE, uintptr_t(lineCount - 1))
+                          + sci(SCI_WRAPCOUNT, uintptr_t(lineCount - 1))
+                    : 0;
+                atScrollEnd = before + sci(SCI_LINESONSCREEN) >= totalDisplay;
+            }
+        }
+        if (!moved && !atScrollEnd) {
+            // Transient non-move, mid-document: a relayout or clamp ate
+            // this line scroll. Keep the fraction and retry next tick
+            // instead of leaving pixel mode for the rest of the drag.
+            m_rbAccum = std::clamp(m_rbAccum + whole, -0.999, 0.999);
+            needApply = m_rbMouseDirty;
+        } else if (!moved && dir > 0 && m_rbPixel) {
             // Bottom end stop of the taller viewport, one line short of
             // the regular end position: the blank remainder under the
             // last line is still hidden in the strip below the visible

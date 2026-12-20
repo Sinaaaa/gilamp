@@ -148,6 +148,8 @@ private:
     int    m_rbPixelFrozenDir = 0;
     double m_rbRenderInterval = 1.0 / 120;   // seconds between renders (configured frame rate)
     double m_rbNextRenderT = 0;              // next render deadline (s, clock-relative)
+    double m_rbLastTickT = 0;                // previous render tick (s, clock-relative), for real dt
+    int    m_rbNoButtonTicks = 0;            // consecutive ticks reading no left button (debounce)
     QRect  m_rbExposeRect;             // strip exposed by the last viewport move
     int    m_hInset = 0;
     bool   m_vScrollDragging = false;  // edge-grab: we are driving the vertical bar ourselves
