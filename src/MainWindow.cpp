@@ -1739,6 +1739,30 @@ static QString italicFamilyFor(const QString &family, int size)
     return result;
 }
 
+// Selection colours. Every selection state Scintilla
+// distinguishes (active, additional, secondary, inactive) uses
+// the theme selection colours, so the inactivity switch on
+// window focus loss, and the secondary switch on
+// primary-selection loss, never change the selection visual.
+// Scintilla's defaults would switch an unfocused selection to a
+// grey background with syntax foregrounds preserved.
+void MainWindow::applySelectionVisual()
+{
+    if (!m_ed) return;
+    static constexpr int kBacks[] = {
+        SC_ELEMENT_SELECTION_BACK, SC_ELEMENT_SELECTION_ADDITIONAL_BACK,
+        SC_ELEMENT_SELECTION_SECONDARY_BACK, SC_ELEMENT_SELECTION_INACTIVE_BACK,
+    };
+    static constexpr int kTexts[] = {
+        SC_ELEMENT_SELECTION_TEXT, SC_ELEMENT_SELECTION_ADDITIONAL_TEXT,
+        SC_ELEMENT_SELECTION_SECONDARY_TEXT, SC_ELEMENT_SELECTION_INACTIVE_TEXT,
+    };
+    const intptr_t back = bgr(m_theme.selection) | (intptr_t(0xff) << 24);
+    const intptr_t fore = bgr(m_theme.selectionText) | (intptr_t(0xff) << 24);
+    for (int el : kBacks) sci(SCI_SETELEMENTCOLOUR, uintptr_t(el), back);
+    for (int el : kTexts) sci(SCI_SETELEMENTCOLOUR, uintptr_t(el), fore);
+}
+
 void MainWindow::applyStyles()
 {
     if (!m_ed) return;
@@ -1763,8 +1787,7 @@ void MainWindow::applyStyles()
     sci(SCI_STYLESETFORE, STYLE_INDENTGUIDE, bgr(m_theme.fold));          // indentation guides: same grey as the fold lines
     sci(SCI_STYLESETBACK, STYLE_INDENTGUIDE, bgr(bg));
     sci(SCI_SETCARETFORE, bgr(m_theme.caret));
-    sci(SCI_SETSELBACK, 1, bgr(m_theme.selection));
-    sci(SCI_SETSELFORE, 1, bgr(m_theme.selectionText));
+    applySelectionVisual();
     // Caret line: the tint is blended into an opaque colour and drawn UNDER the text
     // (SC_ALPHA_NOALPHA). The old translucent overlay was painted over the glyphs and
     // dimmed them; this leaves text colours exactly as they are on other lines.

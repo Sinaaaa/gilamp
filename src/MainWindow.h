@@ -119,6 +119,7 @@ private:
     void rubberRenderTick();            // deadline-timer render at the configured frame rate
     void rubberRenderSchedule();        // arm the render deadline timer
     double rubberSpeedAt(double t) const;
+    void applySelectionVisual();         // theme selection colours in every focus state
     void setExternallyModified(bool on);
     void watchCurrentPath();
     void onFileChanged(const QString &path);
