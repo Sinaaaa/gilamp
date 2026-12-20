@@ -733,23 +733,6 @@ void MainWindow::rubberStart(const QPoint &pos)
     m_rbIdleStyling = sci(SCI_GETIDLESTYLING);
     if (m_rbIdleStyling != SC_IDLESTYLING_NONE) sci(SCI_SETIDLESTYLING, SC_IDLESTYLING_NONE);
 
-    // Plain text for the drag: a highlighted line paints as many style
-    // runs (font switches for bold/italic, a draw call per run), a plain
-    // line as one segment, and documents without highlighting scroll much
-    // smoother for it. Clear every style byte to the default style;
-    // rubberStop rewinds the styled position so the visible area relexes
-    // on release and idle styling restyles the rest in the background.
-    // Selection colours, caret line, gutter and fold levels are unaffected.
-    m_rbPlainStyles = false;
-    if (m_lang) {
-        const intptr_t length = sci(SCI_GETLENGTH);
-        if (length > 0) {
-            sci(SCI_STARTSTYLING, 0, 0);
-            sci(SCI_SETSTYLING, uintptr_t(length), 0);
-            m_rbPlainStyles = true;
-        }
-    }
-
     rubberApplySelection();   // snap the selection end to the edge line now, don't wait a line interval
     rubberCommitFrame(true);
     rubberRenderSchedule();
@@ -768,14 +751,7 @@ void MainWindow::rubberStop()
     }
     const bool wasPixel = m_rbPixel;
     rubberPixelEnd(true);      // restore viewport geometry before the final claim/repaint
-    if (!m_ed) { m_rbFastSel = false; m_rbLastPos = -1; m_rbPlainStyles = false; return; }
-    if (m_rbPlainStyles) {
-        // Colours back: rewind the styled position. The visible area
-        // relexes for the release paint, the recolour pass below reapplies
-        // the contextual styles, idle styling restyles the rest.
-        sci(SCI_STARTSTYLING, 0, 0);
-        m_rbPlainStyles = false;
-    }
+    if (!m_ed) { m_rbFastSel = false; m_rbLastPos = -1; return; }
     if (m_rbIdleStyling != SC_IDLESTYLING_NONE)
         sci(SCI_SETIDLESTYLING, uintptr_t(m_rbIdleStyling));
     if (m_rbFastSel && m_rbLastPos >= 0)
