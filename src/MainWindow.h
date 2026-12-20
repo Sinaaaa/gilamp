@@ -120,6 +120,7 @@ private:
     void rubberRenderSchedule();        // arm the render deadline timer
     double rubberSpeedAt(double t) const;
     void applySelectionVisual();         // theme selection colours in every focus state
+    void styleBanner(QLabel *banner);   // shared look: read-only and root banners
     void setExternallyModified(bool on);
     void watchCurrentPath();
     void onFileChanged(const QString &path);
@@ -175,6 +176,7 @@ private:
     bool m_promptOpen = false;
     std::vector<std::function<void(bool)>> m_pendingPromptCallbacks; // callers queued while a prompt is open: never drop a Quit
     QLabel *m_staleBanner = nullptr;   // persistent "Read Only Mode!"
+    QLabel *m_rootBanner = nullptr;    // persistent "Editing as Root!", under the stale banner
     QLabel *m_toast = nullptr;         // brief "File Saved" / "Replaced N strings"
     QTimer *m_toastTimer = nullptr;    // NEW: single-shot 500 ms timer, restarted on every showToast()
     QAction *m_saveAct = nullptr;
@@ -185,6 +187,7 @@ private:
     bool    m_searchPanel = false; // not saved: off again on every start; synced by showResultsBar/hideResults
     QMenu *m_fileHistMenu = nullptr, *m_searchHistMenu = nullptr;
     bool    m_externallyModified = false;
+    bool    m_runningAsRoot = false;   // effective UID 0, decided once at startup
     bool    m_initArmed = false, m_initStarted = false;
     std::vector<std::shared_ptr<LoadJob>> m_jobs;   // background loads still running (usually 0 or 1)
     quint64 m_loadSeq = 0;                          // "which load is current": only the job whose id == m_loadSeq may swap in

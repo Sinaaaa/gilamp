@@ -19,6 +19,9 @@
 #include <QMimeData>
 #include <cstring>
 #include <cstdio>
+#include <unistd.h>   // geteuid/fchown/fchmod, root banner and root saves
+#include <sys/stat.h> // stat, for preserving owner/mode on root saves
+#include <cerrno>
 
 #include <QAction>
 #include <QCloseEvent>
@@ -160,6 +163,17 @@ MainWindow::MainWindow(const QString &initialFile)
     m_staleBanner->setAutoFillBackground(true);
     m_staleBanner->hide();
     vlay->addWidget(m_staleBanner);
+
+    // Persistent root banner, directly under the stale banner: both
+    // show when root's file also changes externally. Effective UID,
+    // so sudo and setuid count, a dropped-privilege root does not.
+    m_runningAsRoot = ::geteuid() == 0;
+    m_rootBanner = new QLabel(tr("Editing as Root!"), central);
+    m_rootBanner->setAlignment(Qt::AlignCenter);
+    m_rootBanner->setAutoFillBackground(true);
+    m_rootBanner->setVisible(m_runningAsRoot);
+    styleBanner(m_rootBanner);
+    vlay->addWidget(m_rootBanner);
 
     // Transient toast: floating overlay, NOT in the layout, so it never pushes text down.
     m_toast = new QLabel(central);
@@ -313,6 +327,8 @@ void MainWindow::applyTheme()
     // Refresh banners if currently visible.
     if (m_externallyModified)
         setExternallyModified(true);
+    if (m_runningAsRoot)
+        styleBanner(m_rootBanner);
 }
 
 void MainWindow::applyMenuFont()
@@ -1952,29 +1968,36 @@ void MainWindow::updateTitle()
 
 static void positionResultsClose(QSplitter *split, SearchResultsPanel *results);   // defined below
 
+// Shared banner look: big bold theme Error colour on a reddened
+// window background. Used by the read-only and root banners alike.
+void MainWindow::styleBanner(QLabel *banner)
+{
+    if (!banner) return;
+    QFont f(m_cfg.fontFamily);
+    f.setPointSize(qMax(12, m_cfg.fontSize * 2));
+    f.setBold(true);
+    banner->setFont(f);
+    QPalette pal = banner->palette();
+    const QColor err = m_theme.syntax[Languages::Error];
+    pal.setColor(QPalette::WindowText, err);
+    QColor bg = m_theme.window;
+    bg.setRed(qMin(255, bg.red() + 40));
+    bg.setGreen(qMax(0, bg.green() - 10));
+    bg.setBlue(qMax(0, bg.blue() - 10));
+    pal.setColor(QPalette::Window, bg);
+    banner->setPalette(pal);
+}
+
 void MainWindow::setExternallyModified(bool on)
 {
     m_externallyModified = on;
     // Hide Save completely while read-only (removes it from the File menu and disables Ctrl+S).
+    // Root gets no exemption: an externally changed file stays protected.
     if (m_saveAct)
         m_saveAct->setVisible(!on);
     if (m_staleBanner) {
         m_staleBanner->setVisible(on);
-        if (on) {
-            QFont f(m_cfg.fontFamily);
-            f.setPointSize(qMax(12, m_cfg.fontSize * 2));
-            f.setBold(true);
-            m_staleBanner->setFont(f);
-            QPalette pal = m_staleBanner->palette();
-            const QColor err = m_theme.syntax[Languages::Error];
-            pal.setColor(QPalette::WindowText, err);
-            QColor bg = m_theme.window;
-            bg.setRed(qMin(255, bg.red() + 40));
-            bg.setGreen(qMax(0, bg.green() - 10));
-            bg.setBlue(qMax(0, bg.blue() - 10));
-            pal.setColor(QPalette::Window, bg);
-            m_staleBanner->setPalette(pal);
-        }
+        if (on) styleBanner(m_staleBanner);
     }
     // The banner shifts the splitter; keep the close overlay glued to its strip.
     QTimer::singleShot(0, this, [this]{ positionResultsClose(m_split, m_results); });
@@ -2309,15 +2332,19 @@ void MainWindow::doOpenFile()
 
 // Non-modal error popup: QMessageBox::critical() is a blocking exec() call,
 // so it grabs focus exactly like the dialogs this file now avoids.
+// Text only, like showNotice: no Critical icon, and no stock-icon
+// standard button (setStandardButtons pulls the theme icon into OK).
 static void showCritical(QWidget *parent, const QString &title, const QString &text)
 {
     auto *box = new QMessageBox(parent);
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->setWindowModality(Qt::NonModal);
-    box->setIcon(QMessageBox::Critical);
+    box->setIcon(QMessageBox::NoIcon);
     box->setWindowTitle(title);
     box->setText(text);
-    box->setStandardButtons(QMessageBox::Ok);
+    auto *ok = box->addButton(QMessageBox::tr("OK"), QMessageBox::AcceptRole);
+    box->setDefaultButton(ok);
+    box->setEscapeButton(ok);
     box->show();
 }
 
@@ -2578,7 +2605,31 @@ bool MainWindow::saveTo(const QString &path)
 
     m_ignoreNextChange = true;
     QSaveFile f(path);
-    if (!f.open(QIODevice::WriteOnly) || f.write(buf.constData(), len) != len || !f.commit()) {
+    if (!f.open(QIODevice::WriteOnly)) {
+        m_ignoreNextChange = false;
+        showCritical(this, tr("GiLamp"), tr("Cannot save %1:\n%2").arg(path, f.errorString()));
+        return false;
+    }
+    // Root must not steal the file: QSaveFile's temp file is root-owned,
+    // and commit() renames it over the original. Copy the original owner,
+    // group and mode onto the temp file first, so the rename lands with
+    // the original metadata and no root-owned window in between.
+    // fchown before fchmod: chown can clear setuid/setgid bits.
+    if (::geteuid() == 0) {
+        struct stat st;
+        if (::stat(QFile::encodeName(path).constData(), &st) == 0 &&
+            (::fchown(f.handle(), st.st_uid, st.st_gid) != 0 ||
+             ::fchmod(f.handle(), st.st_mode & 07777) != 0)) {
+            const QString err = QString::fromLocal8Bit(std::strerror(errno));
+            f.cancelWriting();
+            m_ignoreNextChange = false;
+            showCritical(this, tr("GiLamp"),
+                         tr("Cannot save %1:\nCould not preserve its original owner and permissions: %2")
+                             .arg(path, err));
+            return false;
+        }
+    }
+    if (f.write(buf.constData(), len) != len || !f.commit()) {
         m_ignoreNextChange = false;
         showCritical(this, tr("GiLamp"), tr("Cannot save %1:\n%2").arg(path, f.errorString()));
         return false;
