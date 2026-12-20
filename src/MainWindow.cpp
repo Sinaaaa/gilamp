@@ -2015,6 +2015,10 @@ void MainWindow::watchCurrentPath()
         m_watcher->removePaths(watched);
     if (!m_path.isEmpty() && QFileInfo::exists(m_path))
         m_watcher->addPath(m_path);
+    // Re-watching swallows our own pending fileChanged (the old watch
+    // is removed before Qt delivers it), so the ignore flag must not
+    // survive this: left armed, it eats the next external save.
+    m_ignoreNextChange = false;
 }
 
 void MainWindow::onFileChanged(const QString &path)
