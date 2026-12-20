@@ -703,6 +703,18 @@ void MainWindow::rubberStart(const QPoint &pos)
     m_rbAccum = 0;
     m_rbClock.start();
     m_ed->setProperty("gilampSuppressRecolour", true);
+
+    // No fold-block relation highlight for the drag: with marker highlight
+    // on, Scintilla keeps re-finding the smallest folding block containing
+    // the caret, the enclosing function or similar, as the selection end
+    // moves line by line, and repaints its fold markers highlighted. The
+    // fold strip itself stays; only the relation colour goes. rubberStop
+    // restores it before the release repaint. No getter exists for this
+    // setting and setupMargins always enables it, so restoring to enabled
+    // is exact.
+    sci(SCI_MARKERENABLEHIGHLIGHT, 0);
+    m_rbFoldHighlightOff = true;
+
     rubberPixelBegin();
 
     // Fast path for the common case (one stream selection): SCI_SETCURRENTPOS claims the
@@ -721,6 +733,23 @@ void MainWindow::rubberStart(const QPoint &pos)
     m_rbIdleStyling = sci(SCI_GETIDLESTYLING);
     if (m_rbIdleStyling != SC_IDLESTYLING_NONE) sci(SCI_SETIDLESTYLING, SC_IDLESTYLING_NONE);
 
+    // Plain text for the drag: a highlighted line paints as many style
+    // runs (font switches for bold/italic, a draw call per run), a plain
+    // line as one segment, and documents without highlighting scroll much
+    // smoother for it. Clear every style byte to the default style;
+    // rubberStop rewinds the styled position so the visible area relexes
+    // on release and idle styling restyles the rest in the background.
+    // Selection colours, caret line, gutter and fold levels are unaffected.
+    m_rbPlainStyles = false;
+    if (m_lang) {
+        const intptr_t length = sci(SCI_GETLENGTH);
+        if (length > 0) {
+            sci(SCI_STARTSTYLING, 0, 0);
+            sci(SCI_SETSTYLING, uintptr_t(length), 0);
+            m_rbPlainStyles = true;
+        }
+    }
+
     rubberApplySelection();   // snap the selection end to the edge line now, don't wait a line interval
     rubberCommitFrame(true);
     rubberRenderSchedule();
@@ -732,9 +761,21 @@ void MainWindow::rubberStop()
     if (!m_rbScrolling) return;
     m_rbScrolling = false;
     m_rbMouseDirty = false;
+    if (m_rbFoldHighlightOff) {
+        // Relation highlight back before the release / back-inside repaint.
+        if (m_ed) sci(SCI_MARKERENABLEHIGHLIGHT, 1);
+        m_rbFoldHighlightOff = false;
+    }
     const bool wasPixel = m_rbPixel;
     rubberPixelEnd(true);      // restore viewport geometry before the final claim/repaint
-    if (!m_ed) { m_rbFastSel = false; m_rbLastPos = -1; return; }
+    if (!m_ed) { m_rbFastSel = false; m_rbLastPos = -1; m_rbPlainStyles = false; return; }
+    if (m_rbPlainStyles) {
+        // Colours back: rewind the styled position. The visible area
+        // relexes for the release paint, the recolour pass below reapplies
+        // the contextual styles, idle styling restyles the rest.
+        sci(SCI_STARTSTYLING, 0, 0);
+        m_rbPlainStyles = false;
+    }
     if (m_rbIdleStyling != SC_IDLESTYLING_NONE)
         sci(SCI_SETIDLESTYLING, uintptr_t(m_rbIdleStyling));
     if (m_rbFastSel && m_rbLastPos >= 0)

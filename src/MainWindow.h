@@ -139,6 +139,8 @@ private:
     bool   m_rbFastSel = false;        // single stream selection: extend via SETSELECTIONNCARET (see rubberStart)
     intptr_t m_rbLastPos = -1;         // last caret pos applied while rubberbanding
     intptr_t m_rbIdleStyling = 0;      // idle-styling mode paused during the drag, restored on stop
+    bool   m_rbPlainStyles = false;    // style bytes cleared for the drag, highlighting restored on stop
+    bool   m_rbFoldHighlightOff = false; // fold-block relation highlight off for the drag, restored on stop
     bool   m_rbPixel = false;          // fractional scroll position rendered as viewport offset
     int    m_rbLineH = 0;              // line height in pixels, for the offset
     int    m_rbOffsetPx = 0;           // current viewport shift up, in pixels
