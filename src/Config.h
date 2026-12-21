@@ -7,8 +7,9 @@ struct Config {
     int     gutterFontSize   = 10;
     QString menuFontFamily = QStringLiteral("Sans Serif");
     QString theme = QStringLiteral("Tokyo Night Storm");
-    int     rubberSpeed = 20;          // rubberband (drag-select) auto-scroll, lines per second
-    double  rubberMultiplier = 3.0;    // speed factor once the scroll has run for 3 seconds
+    int     rubberSpeed = 20;          // rubberband (drag-select) auto-scroll gear 1, lines per second
+    double  rubberGear2 = 2.0;         // speed factor once the scroll has run for 3 seconds
+    double  rubberGear3 = 5.0;         // speed factor 5 seconds after gear 2 (8 seconds total)
     int     rubberFps = 120;           // rubberband render frame rate
     int     vScrollThicknessDivisor = 240;   // vertical painted tab = round(screen width / this), lower = thicker
     int     hScrollThicknessDivisor = 270;   // horizontal painted tab = round(screen height / this), lower = thicker

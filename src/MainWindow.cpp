@@ -747,7 +747,9 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
 double MainWindow::rubberSpeedAt(double t) const
 {
     const double s = std::max(1.0, double(m_cfg.rubberSpeed));
-    return t < 3.0 ? s : s * std::max(1.0, m_cfg.rubberMultiplier);
+    if (t < 3.0) return s;                                       // gear 1
+    if (t < 8.0) return s * std::max(1.0, m_cfg.rubberGear2);    // gear 2, after 3 s
+    return s * std::max(1.0, m_cfg.rubberGear3);                 // gear 3, 5 s after gear 2
 }
 
 void MainWindow::rubberStart(const QPoint &pos)
@@ -1126,8 +1128,9 @@ bool MainWindow::rubberStep(double dt)
     const double t = m_rbClock.nsecsElapsed() / 1e9;
     const double from = t - dt;
     double advance = 0;
-    if (from < 3.0) advance += rubberSpeedAt(0.0) * (std::min(t, 3.0) - from);
-    if (t > 3.0)    advance += rubberSpeedAt(3.0) * (t - std::max(from, 3.0));
+    if (from < 3.0)              advance += rubberSpeedAt(0.0) * (std::min(t, 3.0) - from);
+    if (t > 3.0 && from < 8.0)   advance += rubberSpeedAt(3.0) * (std::min(t, 8.0) - std::max(from, 3.0));
+    if (t > 8.0)                 advance += rubberSpeedAt(8.0) * (t - std::max(from, 8.0));
     if (m_rbFrozen && dir == m_rbFrozenDir) advance = 0;
     else m_rbFrozen = false;
     if (m_rbFrac) {

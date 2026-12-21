@@ -138,9 +138,12 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_hotSwap->setChecked(cfg.hotSwap);
     m_rbSpeed = new QSpinBox(this); m_rbSpeed->setRange(1, 500); m_rbSpeed->setSuffix(tr(" lines/s"));
     m_rbSpeed->setValue(cfg.rubberSpeed);
-    m_rbMult = new QDoubleSpinBox(this); m_rbMult->setRange(1.0, 20.0); m_rbMult->setSingleStep(0.5);
-    m_rbMult->setDecimals(1); m_rbMult->setSuffix(tr("x")); m_rbMult->setValue(cfg.rubberMultiplier);
-    m_rbMult->setToolTip(tr("Applied after the view has been auto-scrolling for 3 seconds"));
+    m_rbGear2 = new QDoubleSpinBox(this); m_rbGear2->setRange(1.0, 20.0); m_rbGear2->setSingleStep(0.5);
+    m_rbGear2->setDecimals(1); m_rbGear2->setSuffix(tr("x")); m_rbGear2->setValue(cfg.rubberGear2);
+    m_rbGear2->setToolTip(tr("Applied after the view has been auto-scrolling for 3 seconds. Default 2x"));
+    m_rbGear3 = new QDoubleSpinBox(this); m_rbGear3->setRange(1.0, 20.0); m_rbGear3->setSingleStep(0.5);
+    m_rbGear3->setDecimals(1); m_rbGear3->setSuffix(tr("x")); m_rbGear3->setValue(cfg.rubberGear3);
+    m_rbGear3->setToolTip(tr("Applied 5 seconds after gear 2 (8 seconds of auto-scrolling). Default 5x"));
     m_rbFps = new QSpinBox(this); m_rbFps->setRange(24, 240); m_rbFps->setSuffix(tr(" fps"));
     m_rbFps->setValue(cfg.rubberFps);
     m_rbFps->setToolTip(tr("How often the view is redrawn while rubberband scrolling. Higher is smoother and costs more CPU. Default 120"));
@@ -169,7 +172,8 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     searchForm->addRow(tr("Max Height after search:"), m_searchHeight);
     auto *scrollForm = new QFormLayout;
     scrollForm->addRow(tr("Rubberband scrolling speed:"), m_rbSpeed);
-    scrollForm->addRow(tr("Rubberband S. speed multiplier:"), m_rbMult);
+    scrollForm->addRow(tr("Rubberband scrolling gear 2:"), m_rbGear2);
+    scrollForm->addRow(tr("Rubberband scrolling gear 3:"), m_rbGear3);
     scrollForm->addRow(tr("Rubberband frame rate:"), m_rbFps);
     scrollForm->addRow(tr("Vertical tab thickness divisor:"), m_vThickDivisor);
     scrollForm->addRow(tr("Horizontal tab thickness divisor:"), m_hThickDivisor);
@@ -232,7 +236,7 @@ void PreferencesDialog::apply(Config &cfg) const
     cfg.searchFontFamily = m_searchFont->currentFont().family(); cfg.searchFontSize = m_searchSize->value();
     cfg.searchHeightPct = m_searchHeight->value();
     cfg.theme = m_theme->currentText(); cfg.hotSwap = m_hotSwap->isChecked();
-    cfg.rubberSpeed = m_rbSpeed->value(); cfg.rubberMultiplier = m_rbMult->value(); cfg.rubberFps = m_rbFps->value();
+    cfg.rubberSpeed = m_rbSpeed->value(); cfg.rubberGear2 = m_rbGear2->value(); cfg.rubberGear3 = m_rbGear3->value(); cfg.rubberFps = m_rbFps->value();
     cfg.vScrollThicknessDivisor = m_vThickDivisor->value(); cfg.hScrollThicknessDivisor = m_hThickDivisor->value();
     cfg.hScrollMaxLengthDivisor = m_hMaxLengthDivisor->value(); cfg.vScrollMinLengthDivisor = m_vMinLengthDivisor->value();
 }
