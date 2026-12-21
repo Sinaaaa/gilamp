@@ -69,8 +69,8 @@ Arch Linux:
 - Gutter with line numbers and a fold strip, resizable and hideable by dragging its edge (see Margins).
 - Themes: The most popular vscode themes I don't hate are built in, basically. (it's not accurate & not everything is the same, but there are attractive options for everyone, including some light themes)
 - "Hot swap" option: recolours any theme's green to orange and purple to a faded pink. (I'm not a fan of green being used for the important stuff & this is prettier to me with a great many themes)
-- Rubberband auto-scroll when drag-selecting past the edge of the view, with configurable speed and a speed-up after
-  3 seconds.
+- Rubberband auto-scroll when drag-selecting past the edge of the view, with configurable speed and two speed ups first after 3 & then after 5 seconds. I have wasted a lot energy on this, actual human effort to think up ways to scroll pixel by pixel instead of line & by line & then find ways to make it faster. (Scintilla only supports line by line) Anyway I'm fairly satisfied with the end result.
+The minutia can be configured in preferences. The defaults are 120fps at 20 lines / second. (and 2x speed up for gear 2 & 5x for gear 3) On wayland if you have a 60hz display setting 60fps will work well & is recommended. On xorg if the hardware can take it even 240fps has a bit of a smoothness benefit, depending on which compositor or especially if no compositor is used. Rubberband scrolling is a surprisingly challenging problem btw. Even if in theory your code is perfect, vsync may completely ruin the feel, horizontal lines going up or down is the worst case for typical vsync methods. 
 
 **Preferences**
 - Fonts and sizes for the text, the gutter, the menus and the search results bar; menu text margins; results bar max height after a search; rubberband speed and multiplier; theme and hot swap.
