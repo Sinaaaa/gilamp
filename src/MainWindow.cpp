@@ -545,14 +545,23 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         }
         syncHScrollInset();
     }
-    if (m_ed && o == m_ed->viewport()) {
+    if (m_ed && (o == m_ed->viewport() || o == m_ed)) {
+        QWidget *vp = m_ed->viewport();
+        const auto vpPos = [&](const QMouseEvent *me) {
+            // A press/move on the one-pixel edge strip can be delivered
+            // to the scroll area instead of the viewport. Normalize to
+            // viewport coords either way, or m_rbDown stays false and
+            // Scintilla's slow drag autoscroll owns the whole drag.
+            return o == vp ? me->position().toPoint()
+                           : vp->mapFrom(m_ed, me->position().toPoint());
+        };
         switch (e->type()) {
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonDblClick: {
             const auto *me = static_cast<QMouseEvent *>(e);
             int margins = 0;                                   // presses on the gutter keep Scintilla's line-select behaviour
             for (int m = 0; m < 3; ++m) margins += int(sci(SCI_GETMARGINWIDTHN, m));
-            m_rbDown = me->button() == Qt::LeftButton && me->position().x() >= margins;
+            m_rbDown = me->button() == Qt::LeftButton && vpPos(me).x() >= margins;
             break;
         }
         case QEvent::MouseMove: {
@@ -560,16 +569,24 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             if (!m_rbDown || !(me->buttons() & Qt::LeftButton)) break;
             // The viewport never shifts, so event y is already in
             // visible-area coords; only the overlay carries the offset.
-            int y = int(me->position().y());
+            const QPoint p = vpPos(me);
+            int y = p.y();
             const int visibleH = m_rbFrac ? m_rbVpGeom.height()
-                                           : m_ed->viewport()->height();
+                                           : vp->height();
+            // One-pixel edge strip: Scintilla can start its slow
+            // tickScroll autoscroll from the last inside row before
+            // our outside trigger fires. Swallow that row; one more
+            // pixel starts the overlay, and releasing on the row
+            // still lets ButtonUp select the edge line.
+            if (!m_rbScrolling && (y == 0 || y == visibleH - 1))
+                return true;
             // Hysteresis: within 4 px inside an edge still counts as
             // outside while scrolling, so jitter at the boundary cannot
             // stop and restart the drag and reset the gear clock.
             if (m_rbScrolling && y >= 0 && y < visibleH && (y < 4 || y >= visibleH - 4))
                 y = y < 4 ? -1 : visibleH;
             if (y < 0 || y >= visibleH) {    // dragging beyond the top/bottom edge
-                const QPoint pos(int(me->position().x()), y);
+                const QPoint pos(p.x(), y);
                 if (!m_rbScrolling) rubberStart(pos);
                 else {
                     if (pos.x() != m_rbMouse.x() && !m_rbMouseDirty) {
@@ -582,9 +599,38 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             if (m_rbScrolling) rubberStop();   // back inside: Scintilla drives the selection again
             break;
         }
-        case QEvent::MouseButtonRelease:
+        case QEvent::MouseButtonRelease: {
+            const bool wasScrolling = m_rbScrolling;
             rubberStop(); m_rbDown = false;
+            if (wasScrolling) {
+                // Scintilla still thinks its drag is active. The real
+                // release point is outside, and after the settle scroll
+                // ButtonUp would reselect from it and take the newly
+                // exposed edge line. Give it ButtonUp at the caret
+                // point instead, so capture/drag state still clears,
+                // and swallow the outside release.
+                const intptr_t caret = sci(SCI_GETCURRENTPOS);
+                const QPoint localVp(
+                    std::clamp(int(sci(SCI_POINTXFROMPOSITION, 0, caret)),
+                               0, std::max(0, vp->width() - 1)),
+                    std::clamp(int(sci(SCI_POINTYFROMPOSITION, 0, caret)),
+                               0, std::max(0, vp->height() - 1)));
+                QMouseEvent synthetic(QEvent::MouseButtonRelease,
+                                      QPointF(localVp),
+                                      QPointF(vp->mapToGlobal(localVp)),
+                                      Qt::LeftButton, Qt::NoButton,
+                                      QGuiApplication::keyboardModifiers());
+                // Must go to the viewport, not m_ed: QAbstractScrollArea
+                // ignores mouse events delivered to the scroll area
+                // itself and only remaps viewport events to
+                // mouseReleaseEvent. Sending to m_ed left Scintilla's
+                // mouse capture alive, so hover kept extending the
+                // selection after release.
+                QApplication::sendEvent(vp, &synthetic);
+                return true;
+            }
             break;
+        }
         default: break;
         }
     }
