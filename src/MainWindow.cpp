@@ -1130,11 +1130,25 @@ void MainWindow::rubberBufferSync(int movedLines, int dir, bool selectionChanged
     const int bandLines = movedLines != 0 ? std::abs(movedLines) + 2 : 2;
     const int bandH = std::min(vp->height(), bandLines * m_rbLineH);
     const bool bottom = movedLines != 0 ? movedLines > 0 : dir > 0;
-    const QRect band(0, bottom ? vp->height() - bandH : 0, vp->width(), bandH);
+    int bandY = bottom ? vp->height() - bandH : 0;
+    int bandHeight = bandH;
+    if (bottom && m_rbLineH > 0) {
+        // Align the band top to a line boundary: viewport height
+        // is not a multiple of the line height, so a bottom
+        // anchored band cuts through the previous selection edge
+        // line. In the two-line selection-only band only part of
+        // that line was re-rendered when the midpoint rule changed
+        // the selection, and the stale rows above the band top
+        // travelled up the screen with the line as a dark outline
+        // on every selected line.
+        bandY = std::max(0, (bandY / m_rbLineH) * m_rbLineH);
+        bandHeight = vp->height() - bandY;
+    }
+    const QRect band(0, bandY, vp->width(), bandHeight);
     rubberBufferRenderRect(band);
     if (!m_rbBufferDirtyFull) {
         const QRect dirtyBand(0, m_rbBufferLineOffsetPx + band.y(),
-                              vp->width(), bandH);
+                              vp->width(), band.height());
         m_rbBufferDirtyRect = m_rbBufferDirtyRect.isEmpty()
             ? dirtyBand : m_rbBufferDirtyRect.united(dirtyBand);
     }
