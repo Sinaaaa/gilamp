@@ -135,6 +135,41 @@ static bool clipboardHasText()
     return md && md->hasText() && !md->text().isEmpty();
 }
 
+// Banner label with optical vertical centring. QLabel centres the
+// font's ascent/descent box, but descent reserves space below the
+// baseline that most glyphs never use, so the visible text mass
+// sits high with a larger empty band under it. Shift the text down
+// by half the excess descent over the space above the cap height,
+// which centres cap-to-baseline instead. Truncation keeps a
+// descender (the g in Editing, the y in Only) clear of the bottom
+// edge. Height, colours and font are untouched; styleBanner and
+// showToast still own those.
+class BannerLabel final : public QLabel {
+public:
+    using QLabel::QLabel;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const QFontMetricsF fm(font());
+        int shift = qMax(0, int((fm.descent() - fm.ascent() + fm.capHeight()) / 2.0));
+        // No descender glyph (File Saved, unlike Editing, Only or
+        // Replaced String): nothing fills the reserved descent
+        // space, so push further down, by half of a quarter
+        // descent. A full quarter descent overshot.
+        const QString descenders = QStringLiteral("gjpqy,;()[]{}Q");
+        bool hasDescender = false;
+        for (const QChar ch : text())
+            if (descenders.contains(ch)) { hasDescender = true; break; }
+        if (!hasDescender)
+            shift += qMax(1, (qRound(fm.descent() / 4.0) + 1) / 2);
+        QPainter painter(this);
+        painter.setFont(font());
+        painter.setPen(palette().color(QPalette::WindowText));
+        painter.drawText(rect().translated(0, shift), Qt::AlignCenter, text());
+    }
+};
+
 MainWindow::MainWindow(const QString &initialFile)
     : m_initialFile(initialFile)
 {
@@ -202,7 +237,7 @@ MainWindow::MainWindow(const QString &initialFile)
     vlay->setSpacing(0);
 
     // Persistent stale banner: STAYS in the layout, keeps pushing text down. Unchanged.
-    m_staleBanner = new QLabel(tr("Read Only Mode!"), central);
+    m_staleBanner = new BannerLabel(tr("Read Only Mode!"), central);
     m_staleBanner->setAlignment(Qt::AlignCenter);
     m_staleBanner->setAutoFillBackground(true);
     m_staleBanner->hide();
@@ -212,7 +247,7 @@ MainWindow::MainWindow(const QString &initialFile)
     // show when root's file also changes externally. Effective UID,
     // so sudo and setuid count, a dropped-privilege root does not.
     m_runningAsRoot = ::geteuid() == 0;
-    m_rootBanner = new QLabel(tr("Editing as Root!"), central);
+    m_rootBanner = new BannerLabel(tr("Editing as Root!"), central);
     m_rootBanner->setAlignment(Qt::AlignCenter);
     m_rootBanner->setAutoFillBackground(true);
     m_rootBanner->setVisible(m_runningAsRoot);
@@ -220,7 +255,7 @@ MainWindow::MainWindow(const QString &initialFile)
     vlay->addWidget(m_rootBanner);
 
     // Transient toast: floating overlay, NOT in the layout, so it never pushes text down.
-    m_toast = new QLabel(central);
+    m_toast = new BannerLabel(central);
     m_toast->setAlignment(Qt::AlignCenter);
     m_toast->setAutoFillBackground(true);
     m_toast->setAttribute(Qt::WA_TransparentForMouseEvents); // clicks pass through to the editor
