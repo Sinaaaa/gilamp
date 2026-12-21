@@ -161,13 +161,16 @@ private:
     int    m_rbNoButtonTicks = 0;            // consecutive ticks reading no left button (debounce)
     QRect  m_rbExposeRect;             // strip exposed by the last overlay move
     QWidget *m_rbOverlay = nullptr;    // pixmap overlay presented instead of Scintilla
-    QPixmap m_rbBuffer;                // captured taller viewport, shifted per whole line
+    QPixmap m_rbBuffer;                // captured taller viewport, presented as a ring
     bool   m_rbBufferActive = false;   // overlay is up; viewport paints are swallowed
     bool   m_rbBufferRendering = false; // strip render in progress: let that paint through
-    bool   m_rbBufferDirtyFull = false; // buffer shifted: overlay needs a full repaint
-    QRect  m_rbBufferDirtyRect;        // edge band re-rendered into the buffer
+    bool   m_rbBufferDirtyFull = false; // capture / cycle reset: overlay needs a full repaint
+    QRect  m_rbBufferDirtyRect;        // edge band re-rendered into the ring, overlay coords
     int    m_rbBufferMarginW = -1;     // total margin width at capture; change drops to whole-line
     qreal  m_rbBufferDpr = 1.0;        // pixmap device pixel ratio at capture
+    int    m_rbBufferOffsetPx = 0;     // overlay shift within the 32-line ring cycle, fraction included
+    int    m_rbBufferLineOffsetPx = 0; // whole-line part of the ring shift
+    int    m_rbBufferOriginPx = 0;     // pixmap row = (overlay y + origin) % buffer height
     int    m_hInset = 0;
     bool   m_vScrollDragging = false;  // edge-grab: we are driving the vertical bar ourselves
     int    m_vScrollDragOffset = 0;    // mouse y minus handle top at press

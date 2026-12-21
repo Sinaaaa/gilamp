@@ -99,16 +99,29 @@ public:
         setFocusPolicy(Qt::NoFocus);
     }
     const QPixmap *source = nullptr;   // MainWindow's m_rbBuffer, stable address
+    int origin = 0;   // ring origin: pixmap row = (overlay y + origin) % buffer height
 protected:
     void paintEvent(QPaintEvent *event) override
     {
         if (!source || source->isNull()) return;
         QPainter painter(this);
         const qreal dpr = source->devicePixelRatioF();
+        const int bufH = qRound(source->height() / dpr);
+        if (bufH <= 0) return;
         for (const QRect &rect : event->region()) {
-            const QRectF src(QPointF(rect.topLeft()) * dpr,
-                             QSizeF(rect.size()) * dpr);
-            painter.drawPixmap(QRectF(rect), *source, src);
+            int y = rect.y();
+            int remaining = rect.height();
+            while (remaining > 0) {
+                int physY = (y + origin) % bufH;
+                if (physY < 0) physY += bufH;
+                const int chunk = std::min(remaining, bufH - physY);
+                const QRect dest(rect.x(), y, rect.width(), chunk);
+                const QRectF src(QPointF(rect.x(), physY) * dpr,
+                                 QSizeF(rect.width(), chunk) * dpr);
+                painter.drawPixmap(QRectF(dest), *source, src);
+                y += chunk;
+                remaining -= chunk;
+            }
         }
     }
 };
@@ -483,9 +496,10 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
                 if (vp->geometry() != want) vp->setGeometry(want);
                 if (m_rbBufferActive && m_rbOverlay)
                     m_rbOverlay->setGeometry(m_rbVpGeom.x(),
-                                            m_rbVpGeom.y() - m_rbOffsetPx,
+                                            m_rbVpGeom.y() - m_rbBufferOffsetPx,
                                             m_rbVpGeom.width(),
-                                            m_rbVpGeom.height() + m_rbLineH);
+                                            m_rbVpGeom.height() + m_rbLineH
+                                                + 32 * m_rbLineH);
             } else {
                 // Genuine resize mid-drag: the captured pixmap no longer
                 // matches. Adopt the new normal geometry and continue
@@ -906,11 +920,16 @@ void MainWindow::rubberFracEnd(bool settle)
 
 // Pixmap presentation: capture the taller viewport once, then present
 // the pixmap from an overlay while Scintilla stays synced underneath.
-// Whole-line steps shift the pixmap and re-render only the edge band
-// from the hidden viewport, replacing the full-viewport Scintilla
-// repaint per line step with a pixmap shift, a three-line paint and a
-// blit. The caret is captured with the pixmap and refreshed by the
-// edge-band renders; brace highlight can go stale until the reveal.
+// The pixmap is a ring: whole-line steps advance the overlay shift
+// within a 32-line cycle and re-render only the edge band from the
+// hidden viewport into the ring rows it wraps onto, so per line step
+// the cost is the band plus the exposed strip, independent of tile
+// size. The paint mapping (overlay y + origin, modulo buffer height)
+// is invariant between cycle resets, which is what keeps the
+// backing-store blit correct; a reset every 32 lines is the one full
+// overlay repaint left. The caret is captured with the pixmap and
+// refreshed by the edge-band renders; brace highlight can go stale
+// until the reveal.
 bool MainWindow::rubberBufferBegin()
 {
     if (!m_ed || !m_rbFrac || m_rbBufferActive) return false;
@@ -930,12 +949,20 @@ bool MainWindow::rubberBufferBegin()
     }
     if (!m_rbOverlay) m_rbOverlay = new RubberBufferOverlay(m_ed);
     static_cast<RubberBufferOverlay *>(m_rbOverlay)->source = &m_rbBuffer;
+    // Start mid-cycle so both scroll directions have room. The origin
+    // makes the captured rows land at the starting shift.
+    const int cycle = 32 * m_rbLineH;
+    m_rbBufferLineOffsetPx = cycle / 2;
+    m_rbBufferOffsetPx = cycle / 2 + m_rbOffsetPx;
+    const int bufH = vp->height();
+    m_rbBufferOriginPx = (bufH - m_rbBufferOffsetPx % bufH) % bufH;
+    static_cast<RubberBufferOverlay *>(m_rbOverlay)->origin = m_rbBufferOriginPx;
     m_rbBufferDirtyFull = true;
     m_rbBufferDirtyRect = QRect();
     m_rbBufferActive = true;   // before show: no Scintilla paint slips under it
-    m_rbOverlay->setGeometry(m_rbVpGeom.x(), m_rbVpGeom.y() - m_rbOffsetPx,
+    m_rbOverlay->setGeometry(m_rbVpGeom.x(), m_rbVpGeom.y() - m_rbBufferOffsetPx,
                              m_rbVpGeom.width(),
-                             m_rbVpGeom.height() + m_rbLineH);
+                             m_rbVpGeom.height() + m_rbLineH + cycle);
     m_rbOverlay->show();
     m_rbOverlay->raise();
     if (QWidget *sb = m_ed->verticalScrollBar()) sb->raise();
@@ -950,46 +977,86 @@ void MainWindow::rubberBufferEnd()
     m_rbBufferRendering = false;
     m_rbBufferDirtyFull = false;
     m_rbBufferDirtyRect = QRect();
+    m_rbBufferOffsetPx = 0;
+    m_rbBufferLineOffsetPx = 0;
+    m_rbBufferOriginPx = 0;
     if (m_rbOverlay) m_rbOverlay->hide();
     m_rbBuffer = QPixmap();
 }
 
+// Render a viewport rect into the ring rows it maps to at the
+// whole-line base shift, splitting across the wrap when the band
+// straddles it. The fraction lives in the geometry, not the mapping.
 void MainWindow::rubberBufferRenderRect(const QRect &rect)
 {
     if (!m_rbBufferActive || !m_ed) return;
     QWidget *vp = m_ed->viewport();
     const QRect clipped = rect.intersected(vp->rect());
     if (clipped.isEmpty()) return;
+    const int bufH = vp->height();
+    int physY = (m_rbBufferLineOffsetPx + clipped.y() + m_rbBufferOriginPx) % bufH;
+    if (physY < 0) physY += bufH;
+    const int firstH = std::min(clipped.height(), bufH - physY);
     m_rbBufferRendering = true;
-    vp->render(&m_rbBuffer, clipped.topLeft(), QRegion(clipped),
+    vp->render(&m_rbBuffer, QPoint(clipped.x(), physY),
+               QRegion(QRect(clipped.x(), clipped.y(), clipped.width(), firstH)),
                QWidget::DrawWindowBackground);
+    if (firstH < clipped.height())
+        vp->render(&m_rbBuffer, QPoint(clipped.x(), 0),
+                   QRegion(QRect(clipped.x(), clipped.y() + firstH,
+                                 clipped.width(), clipped.height() - firstH)),
+                   QWidget::DrawWindowBackground);
     m_rbBufferRendering = false;
 }
 
-// After a whole-line step and/or selection change: shift the pixmap by
-// the lines Scintilla actually moved, then re-render the edge band.
-// The band is the incoming lines, the new selection edge line and the
-// previous selection edge line (now second from the edge), whose
-// partial selection just became full (or the reverse).
-// Selection-only changes re-render the two edge lines.
+// After a whole-line step and/or selection change: advance the ring
+// shift by the lines Scintilla actually moved, then re-render the edge
+// band into the ring. The band is the incoming lines, the new
+// selection edge line and the previous selection edge line (now second
+// from the edge), whose partial selection just became full (or the
+// reverse). Selection-only changes re-render the two edge lines.
+// Leaving the 32-line cycle wraps the shift and compensates the
+// origin, so the screen image is unchanged; only that reset repaints
+// the whole overlay, because the paint mapping changed under the
+// backing-store blit.
 void MainWindow::rubberBufferSync(int movedLines, int dir, bool selectionChanged)
 {
     if (!m_rbBufferActive || !m_ed) return;
     if (movedLines == 0 && !selectionChanged) return;
     QWidget *vp = m_ed->viewport();
     if (movedLines != 0) {
-        const int devDy = -movedLines * int(std::lround(m_rbLineH * m_rbBufferDpr));
-        if (devDy != 0) m_rbBuffer.scroll(0, devDy, m_rbBuffer.rect());
-        m_rbBufferDirtyFull = true;   // shifted content: overlay repaints whole
+        m_rbBufferLineOffsetPx += movedLines * m_rbLineH;
+        const int cycle = 32 * m_rbLineH;
+        int shift = 0;
+        while (m_rbBufferLineOffsetPx > cycle) {
+            m_rbBufferLineOffsetPx -= cycle;
+            shift += cycle;
+        }
+        while (m_rbBufferLineOffsetPx < 0) {
+            m_rbBufferLineOffsetPx += cycle;
+            shift -= cycle;
+        }
+        if (shift != 0) {
+            const int bufH = vp->height();
+            m_rbBufferOriginPx = (m_rbBufferOriginPx + shift) % bufH;
+            if (m_rbBufferOriginPx < 0) m_rbBufferOriginPx += bufH;
+            if (m_rbOverlay)
+                static_cast<RubberBufferOverlay *>(m_rbOverlay)->origin
+                    = m_rbBufferOriginPx;
+            m_rbBufferDirtyFull = true;   // cycle reset: mapping changed
+        }
     }
     const int bandLines = movedLines != 0 ? std::abs(movedLines) + 2 : 2;
     const int bandH = std::min(vp->height(), bandLines * m_rbLineH);
     const bool bottom = movedLines != 0 ? movedLines > 0 : dir > 0;
     const QRect band(0, bottom ? vp->height() - bandH : 0, vp->width(), bandH);
     rubberBufferRenderRect(band);
-    if (!m_rbBufferDirtyFull)
+    if (!m_rbBufferDirtyFull) {
+        const QRect dirtyBand(0, m_rbBufferLineOffsetPx + band.y(),
+                              vp->width(), bandH);
         m_rbBufferDirtyRect = m_rbBufferDirtyRect.isEmpty()
-            ? band : m_rbBufferDirtyRect.united(band);
+            ? dirtyBand : m_rbBufferDirtyRect.united(dirtyBand);
+    }
 }
 
 void MainWindow::rubberApplySelection()
@@ -1033,7 +1100,8 @@ void MainWindow::rubberApplySelection()
 // compositor samples the stream at refresh rate.
 //
 // Overlay mode repaints the dirty band plus the strip the overlay move
-// exposed (or the whole overlay after a pixmap shift). Whole-line mode
+// exposed (or the whole overlay after capture / a ring cycle reset).
+// Whole-line mode
 // repaints the viewport when the step dirtied it, else a 1x1 keep-alive.
 void MainWindow::rubberCommitFrame(bool full)
 {
@@ -1046,7 +1114,7 @@ void MainWindow::rubberCommitFrame(bool full)
                 dirty = dirty.isEmpty() ? m_rbExposeRect
                                         : dirty.united(m_rbExposeRect);
             if (!dirty.isEmpty()) m_rbOverlay->repaint(dirty);
-            else m_rbOverlay->repaint(0, m_rbOffsetPx, 1, 1);
+            else m_rbOverlay->repaint(0, m_rbBufferOffsetPx, 1, 1);
         }
         m_rbBufferDirtyFull = false;
         m_rbBufferDirtyRect = QRect();
@@ -1195,23 +1263,28 @@ bool MainWindow::rubberStep(double dt)
 
     bool selectionChanged = false;
     if (m_rbFrac) {
-        const int offset = int(std::lround(m_rbAccum * m_rbLineH));
-        if (offset != m_rbOffsetPx) {
-            const int dy = offset - m_rbOffsetPx;   // >0: move up, expose bottom strip
-            m_rbOffsetPx = offset;
-            // Overlay move: backing-store blit, exposed strip painted
-            // from the pixmap in rubberCommitFrame. The overlay paints
-            // by region, not bounding rect, so no suppression needed.
-            m_rbExposeRect = dy > 0
-                ? QRect(0, vp->height() - dy, vp->width(), dy)
-                : QRect(0, 0, vp->width(), -dy);
-            if (m_rbOverlay)
-                m_rbOverlay->move(m_rbVpGeom.x(), m_rbVpGeom.y() - offset);
-        }
+        m_rbOffsetPx = int(std::lround(m_rbAccum * m_rbLineH));
         const intptr_t posBefore = m_rbLastPos;
         rubberApplySelection();   // every render: the midpoint rule decides
         selectionChanged = m_rbLastPos != posBefore;
         rubberBufferSync(movedLines, dir, selectionChanged);
+        if (m_rbBufferActive && m_rbOverlay) {
+            // Move by the real advance (whole lines plus fraction), so
+            // the backing-store blit carries the image and only the
+            // exposed strip paints from the ring in rubberCommitFrame.
+            // A cycle reset jumps the other way and repaints whole.
+            const int targetOffset = m_rbBufferLineOffsetPx + m_rbOffsetPx;
+            if (targetOffset != m_rbBufferOffsetPx) {
+                const int dy = targetOffset - m_rbBufferOffsetPx;
+                m_rbBufferOffsetPx = targetOffset;
+                m_rbExposeRect = m_rbBufferDirtyFull ? QRect()
+                    : dy > 0 ? QRect(0, targetOffset + visibleH - dy,
+                                     vp->width(), dy)
+                             : QRect(0, targetOffset, vp->width(), -dy);
+                m_rbOverlay->move(m_rbVpGeom.x(),
+                                  m_rbVpGeom.y() - targetOffset);
+            }
+        }
     } else if (needApply) rubberApplySelection();
 
     return whole != 0 || needApply || selectionChanged;
