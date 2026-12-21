@@ -4,7 +4,9 @@
 #include <memory>
 #include <vector>
 #include <QMainWindow>
+#include <QPixmap>
 #include <QPoint>
+#include <QRect>
 #include "Config.h"
 #include "Theme.h"
 #include "SearchHistory.h"   // brings in Search.h (SearchHit)
@@ -14,6 +16,7 @@ class ScintillaEditBase;
 class QSplitter;
 class QTimer;
 class QLabel;
+class QWidget;
 class QFileSystemWatcher;
 class QAction;
 class QMenu;
@@ -113,9 +116,13 @@ private:
     void rubberStop();
     void rubberApplySelection();        // selection end onto the edge line, under the mouse x
     bool rubberStep(double dt);         // integrate one render interval + scroll + apply; true if it painted
-    void rubberCommitFrame(bool full);  // synchronous paint: full viewport, exposed strip, or 1x1
-    void rubberPixelBegin();            // taller, pixel-shifted viewport for the drag
-    void rubberPixelEnd(bool settle);   // restore viewport geometry, settle to nearest line
+    void rubberCommitFrame(bool full);  // synchronous paint: overlay dirty region, full viewport, or 1x1
+    void rubberFracBegin();            // taller viewport for fractional overlay presentation
+    void rubberFracEnd(bool settle);   // restore viewport geometry, settle to nearest line
+    bool rubberBufferBegin();           // capture viewport into the overlay pixmap
+    void rubberBufferEnd();             // hide overlay, reveal Scintilla
+    void rubberBufferRenderRect(const QRect &rect); // hidden viewport strip into the pixmap
+    void rubberBufferSync(int movedLines, int dir, bool selectionChanged);
     void rubberRenderTick();            // deadline-timer render at the configured frame rate
     void rubberRenderSchedule();        // arm the render deadline timer
     double rubberSpeedAt(double t) const;
@@ -142,17 +149,25 @@ private:
     intptr_t m_rbLastPos = -1;         // last caret pos applied while rubberbanding
     intptr_t m_rbIdleStyling = 0;      // idle-styling mode paused during the drag, restored on stop
     bool   m_rbFoldHighlightOff = false; // fold-block relation highlight off for the drag, restored on stop
-    bool   m_rbPixel = false;          // fractional scroll position rendered as viewport offset
+    bool   m_rbFrac = false;          // fractional overlay presentation active
     int    m_rbLineH = 0;              // line height in pixels, for the offset
-    int    m_rbOffsetPx = 0;           // current viewport shift up, in pixels
-    QRect  m_rbVpGeom;                 // viewport geometry before the pixel shift
-    bool   m_rbPixelFrozen = false;    // at the document end: fraction frozen, no oscillation
-    int    m_rbPixelFrozenDir = 0;
+    int    m_rbOffsetPx = 0;           // current overlay shift up, in pixels
+    QRect  m_rbVpGeom;                 // normal viewport geometry; fractional viewport is one line taller
+    bool   m_rbFrozen = false;    // at the document end: fraction frozen, no oscillation
+    int    m_rbFrozenDir = 0;
     double m_rbRenderInterval = 1.0 / 120;   // seconds between renders (configured frame rate)
     double m_rbNextRenderT = 0;              // next render deadline (s, clock-relative)
     double m_rbLastTickT = 0;                // previous render tick (s, clock-relative), for real dt
     int    m_rbNoButtonTicks = 0;            // consecutive ticks reading no left button (debounce)
-    QRect  m_rbExposeRect;             // strip exposed by the last viewport move
+    QRect  m_rbExposeRect;             // strip exposed by the last overlay move
+    QWidget *m_rbOverlay = nullptr;    // pixmap overlay presented instead of Scintilla
+    QPixmap m_rbBuffer;                // captured taller viewport, shifted per whole line
+    bool   m_rbBufferActive = false;   // overlay is up; viewport paints are swallowed
+    bool   m_rbBufferRendering = false; // strip render in progress: let that paint through
+    bool   m_rbBufferDirtyFull = false; // buffer shifted: overlay needs a full repaint
+    QRect  m_rbBufferDirtyRect;        // edge band re-rendered into the buffer
+    int    m_rbBufferMarginW = -1;     // total margin width at capture; change drops to whole-line
+    qreal  m_rbBufferDpr = 1.0;        // pixmap device pixel ratio at capture
     int    m_hInset = 0;
     bool   m_vScrollDragging = false;  // edge-grab: we are driving the vertical bar ourselves
     int    m_vScrollDragOffset = 0;    // mouse y minus handle top at press

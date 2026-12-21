@@ -57,6 +57,8 @@
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPaintEvent>
 #include <QCoreApplication>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -82,6 +84,35 @@
 // range with dedicated custom styles, by local context only.
 static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, const Theme &theme);
 static void scheduleRecolour(QObject *context, ScintillaEditBase *ed, int delayMs, std::function<void()> run);
+
+// Pixmap overlay presented instead of Scintilla during drag-select
+// auto-scroll (see rubberBufferBegin). Mouse-transparent: the press
+// grab stays with the viewport underneath. No Q_OBJECT: no signals,
+// slots or properties, just a paintEvent.
+namespace {
+class RubberBufferOverlay final : public QWidget {
+public:
+    explicit RubberBufferOverlay(QWidget *parent) : QWidget(parent)
+    {
+        setAttribute(Qt::WA_OpaquePaintEvent, true);
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        setFocusPolicy(Qt::NoFocus);
+    }
+    const QPixmap *source = nullptr;   // MainWindow's m_rbBuffer, stable address
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        if (!source || source->isNull()) return;
+        QPainter painter(this);
+        const qreal dpr = source->devicePixelRatioF();
+        for (const QRect &rect : event->region()) {
+            const QRectF src(QPointF(rect.topLeft()) * dpr,
+                             QSizeF(rect.size()) * dpr);
+            painter.drawPixmap(QRectF(rect), *source, src);
+        }
+    }
+};
+} // namespace
 
 // Scintilla's paste first deletes the selection and then inserts the clipboard, so with an EMPTY clipboard
 // it would just delete the selected text. Every paste path checks this first.
@@ -418,6 +449,10 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         return false;
     }
 
+    if (m_rbBufferActive && !m_rbBufferRendering && m_ed
+            && o == m_ed->viewport() && e->type() == QEvent::Paint)
+        return true;   // overlay is presenting; Scintilla paints only into the pixmap
+
     if (m_ed && (o == m_ed || o == m_ed->viewport())
             && (e->type() == QEvent::KeyPress || e->type() == QEvent::Wheel
                 || e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::Resize))
@@ -432,14 +467,32 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         return true;
     }
     if (m_ed && (o == m_ed || o == m_ed->viewport()) && e->type() == QEvent::Resize) {
-        if (m_rbPixel && o == m_ed->viewport()) {
+        if (m_rbFrac && o == m_ed->viewport()) {
             // The taller viewport changes the scrollbar range, which queues
             // a relayout that would reset the viewport geometry. Re-assert
-            // the shifted geometry synchronously, before it can present.
+            // the taller geometry synchronously, before it can present.
+            // The viewport itself never shifts; the overlay carries the
+            // fractional offset.
             QWidget *vp = m_ed->viewport();
-            const QRect want(m_rbVpGeom.x(), m_rbVpGeom.y() - m_rbOffsetPx,
-                             m_rbVpGeom.width(), m_rbVpGeom.height() + m_rbLineH);
-            if (vp->geometry() != want) vp->setGeometry(want);
+            if (vp->width() == m_rbVpGeom.width()
+                    && (vp->height() == m_rbVpGeom.height()
+                        || vp->height() == m_rbVpGeom.height() + m_rbLineH)) {
+                const QRect want(m_rbVpGeom.x(), m_rbVpGeom.y(),
+                                 m_rbVpGeom.width(),
+                                 m_rbVpGeom.height() + m_rbLineH);
+                if (vp->geometry() != want) vp->setGeometry(want);
+                if (m_rbBufferActive && m_rbOverlay)
+                    m_rbOverlay->setGeometry(m_rbVpGeom.x(),
+                                            m_rbVpGeom.y() - m_rbOffsetPx,
+                                            m_rbVpGeom.width(),
+                                            m_rbVpGeom.height() + m_rbLineH);
+            } else {
+                // Genuine resize mid-drag: the captured pixmap no longer
+                // matches. Adopt the new normal geometry and continue
+                // in whole-line mode for the rest of the drag.
+                m_rbVpGeom = vp->geometry();
+                rubberFracEnd(false);
+            }
         }
         syncHScrollInset();
     }
@@ -456,16 +509,14 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         case QEvent::MouseMove: {
             const auto *me = static_cast<QMouseEvent *>(e);
             if (!m_rbDown || !(me->buttons() & Qt::LeftButton)) break;
-            // Pixel mode shifts the viewport up by m_rbOffsetPx, so event y is
-            // offset from visible-area y; judge and store in visible coords.
-            int y = int(me->position().y()) - (m_rbPixel ? m_rbOffsetPx : 0);
-            const int visibleH = m_rbPixel ? m_rbVpGeom.height()
+            // The viewport never shifts, so event y is already in
+            // visible-area coords; only the overlay carries the offset.
+            int y = int(me->position().y());
+            const int visibleH = m_rbFrac ? m_rbVpGeom.height()
                                            : m_ed->viewport()->height();
-            // Hysteresis: queued moves are corrected with the current pixel
-            // offset, not the offset when the event was generated, so a
-            // pointer just outside the edge can read as just inside. That
-            // stopped and restarted the drag, resetting the gear clock.
-            // Within 4 px inside an edge still counts as outside.
+            // Hysteresis: within 4 px inside an edge still counts as
+            // outside while scrolling, so jitter at the boundary cannot
+            // stop and restart the drag and reset the gear clock.
             if (m_rbScrolling && y >= 0 && y < visibleH && (y < 4 || y >= visibleH - 4))
                 y = y < 4 ? -1 : visibleH;
             if (y < 0 || y >= visibleH) {    // dragging beyond the top/bottom edge
@@ -479,30 +530,12 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
                 }
                 return true;    // swallow: Scintilla's own autoscroll depends on mouse distance and moves in whole-line jumps
             }
-            if (m_rbScrolling) {                               // back inside: Scintilla drives the selection again
-                const bool wasPixel = m_rbPixel;
-                rubberStop();
-                if (wasPixel) return true;   // this move's y is in shifted coords; the next one is clean
-            }
+            if (m_rbScrolling) rubberStop();   // back inside: Scintilla drives the selection again
             break;
         }
-        case QEvent::MouseButtonRelease: {
-            const bool wasPixel = m_rbPixel;
-            const int offset = m_rbOffsetPx;
+        case QEvent::MouseButtonRelease:
             rubberStop(); m_rbDown = false;
-            if (wasPixel) {
-                // Re-send with y corrected to unshifted coords, so Scintilla's
-                // button-up ends the selection on the intended line.
-                const auto *me = static_cast<QMouseEvent *>(e);
-                QMouseEvent corrected(me->type(),
-                    QPointF(me->position().x(), me->position().y() - offset),
-                    me->globalPosition(), me->button(), me->buttons(),
-                    me->modifiers());
-                QCoreApplication::sendEvent(m_ed->viewport(), &corrected);
-                return true;
-            }
             break;
-        }
         default: break;
         }
     }
@@ -740,13 +773,13 @@ void MainWindow::rubberStart(const QPoint &pos)
     sci(SCI_MARKERENABLEHIGHLIGHT, 0);
     m_rbFoldHighlightOff = true;
 
-    rubberPixelBegin();
+    rubberFracBegin();
 
     // Fast path for the common case (one stream selection): SCI_SETCURRENTPOS claims the
     // primary selection on every call, copying the whole selected text each line step, so
     // cost grows with the selection. SCI_SETSELECTIONNCARET moves the same caret without
     // claiming; rubberStop() does one final SETCURRENTPOS to claim it once. Rectangular and
-    // line selections need SETCURRENTPOS semantics, so they keep the old path.
+    // line selections need SETCURRENTPOS semantics and whole-line presentation.
     m_rbFastSel = sci(SCI_GETSELECTIONS) == 1
                && sci(SCI_GETSELECTIONMODE) == SC_SEL_STREAM
                && !sci(SCI_SELECTIONISRECTANGLE);
@@ -759,6 +792,14 @@ void MainWindow::rubberStart(const QPoint &pos)
     if (m_rbIdleStyling != SC_IDLESTYLING_NONE) sci(SCI_SETIDLESTYLING, SC_IDLESTYLING_NONE);
 
     rubberApplySelection();   // snap the selection end to the edge line now, don't wait a line interval
+    if (m_rbFrac && m_rbFastSel) rubberBufferBegin();
+    // No overlay (capture failed, or a selection type whose appearance
+    // the edge-band sync cannot present): whole-line for this drag,
+    // with the selection re-snapped from midpoint to the edge line.
+    if (m_rbFrac && !m_rbBufferActive) {
+        rubberFracEnd(false);
+        rubberApplySelection();
+    }
     rubberCommitFrame(true);
     rubberRenderSchedule();
 }
@@ -766,6 +807,7 @@ void MainWindow::rubberStart(const QPoint &pos)
 void MainWindow::rubberStop()
 {
     if (m_rbRenderTimer) m_rbRenderTimer->stop();
+    rubberBufferEnd();   // reveal Scintilla before the final claim/repaint
     if (!m_rbScrolling) return;
     m_rbScrolling = false;
     m_rbMouseDirty = false;
@@ -774,8 +816,8 @@ void MainWindow::rubberStop()
         if (m_ed) sci(SCI_MARKERENABLEHIGHLIGHT, 1);
         m_rbFoldHighlightOff = false;
     }
-    const bool wasPixel = m_rbPixel;
-    rubberPixelEnd(true);      // restore viewport geometry before the final claim/repaint
+    const bool wasFrac = m_rbFrac;
+    rubberFracEnd(true);      // restore viewport geometry before the final claim/repaint
     if (!m_ed) { m_rbFastSel = false; m_rbLastPos = -1; return; }
     if (m_rbIdleStyling != SC_IDLESTYLING_NONE)
         sci(SCI_SETIDLESTYLING, uintptr_t(m_rbIdleStyling));
@@ -783,7 +825,7 @@ void MainWindow::rubberStop()
         sci(SCI_SETCURRENTPOS, uintptr_t(m_rbLastPos));   // claim primary selection once, reset caret state
     // At the document end the caret line sat in the taller viewport's hidden
     // strip; with normal geometry restored it may be below the visible area.
-    if (wasPixel && m_rbLastPos >= 0
+    if (wasFrac && m_rbLastPos >= 0
             && sci(SCI_LINEFROMPOSITION, uintptr_t(m_rbLastPos)) >= sci(SCI_GETLINECOUNT) - 1)
         sci(SCI_SCROLLCARET);
     m_rbFastSel = false;
@@ -792,26 +834,25 @@ void MainWindow::rubberStop()
     scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });
 }
 
-// Pixel-accurate presentation: Scintilla scrolls in whole lines, but the
-// viewport widget can sit at any pixel offset. Make it one line taller for
-// the drag and shift it up by the fractional part of the scroll position;
-// the scroll area and raised scrollbars crop the top and bottom, so the
-// in-between lines move pixel-accurately and the edge lines are
-// cropped/revealed a pixel at a time. WA_OpaquePaintEvent enables Qt's
-// accelerated move (backing-store blit + exposed strip), so a pure offset
-// change does not repaint the whole viewport.
+// Fractional presentation setup: Scintilla scrolls in whole lines, so
+// make the viewport one line taller for the drag and capture it into
+// the overlay pixmap (rubberBufferBegin). The overlay sits at any
+// pixel offset; the scroll area and raised scrollbars crop the top
+// and bottom, so in-between lines move pixel-accurately and the edge
+// lines are cropped/revealed a pixel at a time. The viewport itself
+// never shifts.
 //
 // Rendering runs on a precise deadline timer at the configured frame rate
 // (default 120 fps), not on vsync frame callbacks: the compositor presents
 // at refresh rate and samples this stream, and fresher buffers beat
-// vsync-locked increments. If pixel setup fails, the same timer drives
-// whole-line steps instead.
-void MainWindow::rubberPixelBegin()
+// vsync-locked increments. If fractional setup or capture fails, the
+// same timer drives whole-line steps instead.
+void MainWindow::rubberFracBegin()
 {
-    m_rbPixel = false;
+    m_rbFrac = false;
     m_rbExposeRect = QRect();
     m_rbOffsetPx = 0;
-    m_rbPixelFrozen = false;
+    m_rbFrozen = false;
     const int fps = std::clamp(m_cfg.rubberFps, 24, 240);
     m_rbRenderInterval = 1.0 / fps;
     m_rbNextRenderT = m_rbRenderInterval;
@@ -833,8 +874,7 @@ void MainWindow::rubberPixelBegin()
             return;
     }
     m_rbVpGeom = vp->geometry();
-    m_rbPixel = true;
-    vp->setAttribute(Qt::WA_OpaquePaintEvent, true);
+    m_rbFrac = true;
     vp->setGeometry(m_rbVpGeom.x(), m_rbVpGeom.y(),
                     m_rbVpGeom.width(), m_rbVpGeom.height() + m_rbLineH);
     if (QWidget *sb = m_ed->verticalScrollBar()) sb->raise();
@@ -842,16 +882,16 @@ void MainWindow::rubberPixelBegin()
     if (QWidget *corner = m_ed->cornerWidget()) corner->raise();
 }
 
-void MainWindow::rubberPixelEnd(bool settle)
+void MainWindow::rubberFracEnd(bool settle)
 {
-    if (!m_rbPixel) return;
-    m_rbPixel = false;
+    rubberBufferEnd();
+    if (!m_rbFrac) return;
+    m_rbFrac = false;
     m_rbExposeRect = QRect();
-    m_rbPixelFrozen = false;
+    m_rbFrozen = false;
     if (!m_ed) { m_rbOffsetPx = 0; return; }
     QWidget *vp = m_ed->viewport();
     vp->setGeometry(m_rbVpGeom);
-    vp->setAttribute(Qt::WA_OpaquePaintEvent, false);
     // Settle to the nearest whole line, so restoring the geometry snaps
     // by at most half a line instead of up to a whole one. After the
     // geometry restore, so at the document end the settle scroll can
@@ -862,20 +902,108 @@ void MainWindow::rubberPixelEnd(bool settle)
     vp->update();
 }
 
+// Pixmap presentation: capture the taller viewport once, then present
+// the pixmap from an overlay while Scintilla stays synced underneath.
+// Whole-line steps shift the pixmap and re-render only the edge band
+// from the hidden viewport, replacing the full-viewport Scintilla
+// repaint per line step with a pixmap shift, a three-line paint and a
+// blit. The caret is captured with the pixmap and refreshed by the
+// edge-band renders; brace highlight can go stale until the reveal.
+bool MainWindow::rubberBufferBegin()
+{
+    if (!m_ed || !m_rbFrac || m_rbBufferActive) return false;
+    QWidget *vp = m_ed->viewport();
+    if (vp->width() != m_rbVpGeom.width()
+            || vp->height() != m_rbVpGeom.height() + m_rbLineH)
+        return false;
+    m_rbBuffer = vp->grab(QRect(0, 0, vp->width(), vp->height()));
+    if (m_rbBuffer.isNull()) return false;
+    m_rbBufferDpr = m_rbBuffer.devicePixelRatioF();
+    if (m_rbBufferDpr <= 0) { m_rbBuffer = QPixmap(); return false; }
+    m_rbBufferMarginW = 0;
+    for (int m = 0; m < 3; ++m) m_rbBufferMarginW += int(sci(SCI_GETMARGINWIDTHN, m));
+    if (m_rbOverlay && m_rbOverlay->parentWidget() != m_ed) {
+        delete m_rbOverlay;
+        m_rbOverlay = nullptr;
+    }
+    if (!m_rbOverlay) m_rbOverlay = new RubberBufferOverlay(m_ed);
+    static_cast<RubberBufferOverlay *>(m_rbOverlay)->source = &m_rbBuffer;
+    m_rbBufferDirtyFull = true;
+    m_rbBufferDirtyRect = QRect();
+    m_rbBufferActive = true;   // before show: no Scintilla paint slips under it
+    m_rbOverlay->setGeometry(m_rbVpGeom.x(), m_rbVpGeom.y() - m_rbOffsetPx,
+                             m_rbVpGeom.width(),
+                             m_rbVpGeom.height() + m_rbLineH);
+    m_rbOverlay->show();
+    m_rbOverlay->raise();
+    if (QWidget *sb = m_ed->verticalScrollBar()) sb->raise();
+    if (QWidget *sb = m_ed->horizontalScrollBar()) sb->raise();
+    if (QWidget *corner = m_ed->cornerWidget()) corner->raise();
+    return true;
+}
+
+void MainWindow::rubberBufferEnd()
+{
+    m_rbBufferActive = false;
+    m_rbBufferRendering = false;
+    m_rbBufferDirtyFull = false;
+    m_rbBufferDirtyRect = QRect();
+    if (m_rbOverlay) m_rbOverlay->hide();
+    m_rbBuffer = QPixmap();
+}
+
+void MainWindow::rubberBufferRenderRect(const QRect &rect)
+{
+    if (!m_rbBufferActive || !m_ed) return;
+    QWidget *vp = m_ed->viewport();
+    const QRect clipped = rect.intersected(vp->rect());
+    if (clipped.isEmpty()) return;
+    m_rbBufferRendering = true;
+    vp->render(&m_rbBuffer, clipped.topLeft(), QRegion(clipped),
+               QWidget::DrawWindowBackground);
+    m_rbBufferRendering = false;
+}
+
+// After a whole-line step and/or selection change: shift the pixmap by
+// the lines Scintilla actually moved, then re-render the edge band.
+// The band is the incoming lines, the new selection edge line and the
+// previous selection edge line (now second from the edge), whose
+// partial selection just became full (or the reverse).
+// Selection-only changes re-render the two edge lines.
+void MainWindow::rubberBufferSync(int movedLines, int dir, bool selectionChanged)
+{
+    if (!m_rbBufferActive || !m_ed) return;
+    if (movedLines == 0 && !selectionChanged) return;
+    QWidget *vp = m_ed->viewport();
+    if (movedLines != 0) {
+        const int devDy = -movedLines * int(std::lround(m_rbLineH * m_rbBufferDpr));
+        if (devDy != 0) m_rbBuffer.scroll(0, devDy, m_rbBuffer.rect());
+        m_rbBufferDirtyFull = true;   // shifted content: overlay repaints whole
+    }
+    const int bandLines = movedLines != 0 ? std::abs(movedLines) + 2 : 2;
+    const int bandH = std::min(vp->height(), bandLines * m_rbLineH);
+    const bool bottom = movedLines != 0 ? movedLines > 0 : dir > 0;
+    const QRect band(0, bottom ? vp->height() - bandH : 0, vp->width(), bandH);
+    rubberBufferRenderRect(band);
+    if (!m_rbBufferDirtyFull)
+        m_rbBufferDirtyRect = m_rbBufferDirtyRect.isEmpty()
+            ? band : m_rbBufferDirtyRect.united(band);
+}
+
 void MainWindow::rubberApplySelection()
 {
     QWidget *vp = m_ed->viewport();
     const int dir = m_rbMouse.y() < 0 ? -1 : 1;
     const int x = std::clamp(m_rbMouse.x(), 0, std::max(0, vp->width() - 1));
-    // Pixel mode: the visible window is [offset, offset + visibleH) in
+    // Fractional mode: the visible window is [offset, offset + visibleH) in
     // viewport coords. Midpoint rule: the incoming line is selected once
     // half of it has crossed the edge.
-    int y = m_rbPixel
+    int y = m_rbFrac
         ? (dir < 0 ? m_rbOffsetPx + m_rbLineH / 2
                    : m_rbOffsetPx + m_rbVpGeom.height() - 1 - m_rbLineH / 2)
         : (dir < 0 ? 0 : std::max(0, vp->height() - 1));
     if (dir > 0 && m_rbLineH > 0) {
-        // Document end: in pixel mode the taller viewport counts one more
+        // Document end: in fractional mode the taller viewport counts one more
         // line on screen, so at maximum scroll the last line sits in the
         // hidden strip below the visible window and the midpoint rule picks
         // the line above it. In whole-line mode at the regular end position
@@ -902,18 +1030,30 @@ void MainWindow::rubberApplySelection()
 // Paint synchronously so each render commits a buffer immediately; the
 // compositor samples the stream at refresh rate.
 //
-// full: the step dirtied the viewport anyway (whole line, selection
-// change). Otherwise repaint only the strip the viewport move exposed:
-// the move's own dirty region spans the full height (exposed strip plus
-// scrollbar-overlapped strip) and Scintilla paints by bounding rect, so
-// rubberStep suppresses that invalidation and we paint the strip here.
+// Overlay mode repaints the dirty band plus the strip the overlay move
+// exposed (or the whole overlay after a pixmap shift). Whole-line mode
+// repaints the viewport when the step dirtied it, else a 1x1 keep-alive.
 void MainWindow::rubberCommitFrame(bool full)
 {
     if (!m_ed) return;
+    if (m_rbBufferActive && m_rbOverlay) {
+        if (m_rbBufferDirtyFull) m_rbOverlay->repaint(m_rbOverlay->rect());
+        else {
+            QRect dirty = m_rbBufferDirtyRect;
+            if (!m_rbExposeRect.isEmpty())
+                dirty = dirty.isEmpty() ? m_rbExposeRect
+                                        : dirty.united(m_rbExposeRect);
+            if (!dirty.isEmpty()) m_rbOverlay->repaint(dirty);
+            else m_rbOverlay->repaint(0, m_rbOffsetPx, 1, 1);
+        }
+        m_rbBufferDirtyFull = false;
+        m_rbBufferDirtyRect = QRect();
+        m_rbExposeRect = QRect();
+        return;
+    }
     QWidget *vp = m_ed->viewport();
     if (full) vp->repaint(vp->rect());
-    else if (!m_rbExposeRect.isEmpty()) vp->repaint(m_rbExposeRect);
-    else vp->repaint(0, m_rbPixel ? m_rbOffsetPx : 0, 1, 1);   // 1x1 must sit inside the visible window
+    else vp->repaint(0, 0, 1, 1);
     m_rbExposeRect = QRect();
 }
 
@@ -972,31 +1112,40 @@ bool MainWindow::rubberStep(double dt)
     m_rbNoButtonTicks = 0;
     QWidget *vp = m_ed->viewport();
     const QPoint p = m_rbMouse;   // event position, not QCursor::pos() (clamped/stale at the surface edge on Wayland)
-    const int visibleH = m_rbPixel ? m_rbVpGeom.height() : vp->height();
+    const int visibleH = m_rbFrac ? m_rbVpGeom.height() : vp->height();
     if (p.y() >= 0 && p.y() < visibleH) { rubberStop(); return false; }
     const int dir = p.y() < 0 ? -1 : 1;
+    if (m_rbBufferActive) {
+        int margins = 0;
+        for (int m = 0; m < 3; ++m) margins += int(sci(SCI_GETMARGINWIDTHN, m));
+        if (margins != m_rbBufferMarginW
+                || std::abs(vp->devicePixelRatioF() - m_rbBufferDpr) > 0.001)
+            rubberFracEnd(false);   // captured layout stale: whole-line for the rest of the drag
+    }
 
     const double t = m_rbClock.nsecsElapsed() / 1e9;
     const double from = t - dt;
     double advance = 0;
     if (from < 3.0) advance += rubberSpeedAt(0.0) * (std::min(t, 3.0) - from);
     if (t > 3.0)    advance += rubberSpeedAt(3.0) * (t - std::max(from, 3.0));
-    if (m_rbPixelFrozen && dir == m_rbPixelFrozenDir) advance = 0;
-    else m_rbPixelFrozen = false;
-    if (m_rbPixel) {
+    if (m_rbFrozen && dir == m_rbFrozenDir) advance = 0;
+    else m_rbFrozen = false;
+    if (m_rbFrac) {
         // Signed fractional scroll position, kept in [0,1): scrolling up
         // crosses zero, which whole-line-scrolls up and leaves the
         // fraction near 1, i.e. the previous line mostly cropped at top.
         m_rbAccum += dir * advance;
     } else m_rbAccum += advance;
-    const int whole = m_rbPixel ? int(std::floor(m_rbAccum + 1e-9))
+    const int whole = m_rbFrac ? int(std::floor(m_rbAccum + 1e-9))
                                 : int(m_rbAccum + 1e-9);   // epsilon: a hair under 1.0 must not re-arm a 0 ms timer
     bool needApply = m_rbMouseDirty;
+    int movedLines = 0;   // lines Scintilla actually moved, for the pixmap shift
     if (whole != 0) {
         m_rbAccum -= whole;
         const intptr_t before = sci(SCI_GETFIRSTVISIBLELINE);
-        sci(SCI_LINESCROLL, 0, m_rbPixel ? whole : dir * whole);
-        const bool moved = sci(SCI_GETFIRSTVISIBLELINE) != before;
+        sci(SCI_LINESCROLL, 0, m_rbFrac ? whole : dir * whole);
+        movedLines = int(sci(SCI_GETFIRSTVISIBLELINE) - before);
+        const bool moved = movedLines != 0;
         needApply = needApply || moved;   // at the document end, nothing to redo
         bool atScrollEnd = false;
         if (!moved) {
@@ -1013,57 +1162,53 @@ bool MainWindow::rubberStep(double dt)
         if (!moved && !atScrollEnd) {
             // Transient non-move, mid-document: a relayout or clamp ate
             // this line scroll. Keep the fraction and retry next tick
-            // instead of leaving pixel mode for the rest of the drag.
+            // instead of leaving fractional mode for the rest of the drag.
             m_rbAccum = std::clamp(m_rbAccum + whole, -0.999, 0.999);
+            movedLines = 0;
             needApply = m_rbMouseDirty;
-        } else if (!moved && dir > 0 && m_rbPixel) {
+        } else if (!moved && dir > 0 && m_rbFrac) {
             // Bottom end stop of the taller viewport, one line short of
             // the regular end position: the blank remainder under the
             // last line is still hidden in the strip below the visible
             // window. The fraction is near a full line right now, so
-            // exiting pixel mode here is pixel-smooth: restore normal
-            // geometry and scroll the one extra line. The remainder
-            // appears during the drag, as with the scroll tab, and
-            // release has nothing left to snap.
-            m_rbPixel = false;
-            m_rbExposeRect = QRect();
-            m_rbOffsetPx = 0;
-            vp->setGeometry(m_rbVpGeom);
-            vp->setAttribute(Qt::WA_OpaquePaintEvent, false);
+            // exiting fractional mode here is pixel-smooth: restore
+            // normal geometry and scroll the one extra line. The
+            // remainder appears during the drag, as with the scroll tab,
+            // and release has nothing left to snap.
+            rubberFracEnd(false);
+            movedLines = 0;
             sci(SCI_LINESCROLL, 0, 1);
-            m_rbPixelFrozen = true;
-            m_rbPixelFrozenDir = dir;
-            m_rbAccum = 0;
+            m_rbFrozen = true;
+            m_rbFrozenDir = dir;
             needApply = true;
         } else if (!moved) {
             // End stop: freeze instead of oscillating against it or
             // repainting the whole viewport every line interval.
-            m_rbPixelFrozen = true;
-            m_rbPixelFrozenDir = dir;
+            m_rbFrozen = true;
+            m_rbFrozenDir = dir;
             m_rbAccum = 0;
         }
     }
 
     bool selectionChanged = false;
-    if (m_rbPixel) {
+    if (m_rbFrac) {
         const int offset = int(std::lround(m_rbAccum * m_rbLineH));
         if (offset != m_rbOffsetPx) {
             const int dy = offset - m_rbOffsetPx;   // >0: move up, expose bottom strip
             m_rbOffsetPx = offset;
-            // Suppress the move invalidation: its dirty region spans the
-            // full height (exposed strip + scrollbar-overlapped strip),
-            // and Scintilla paints by bounding rect. The backing-store
-            // blit still happens; rubberCommitFrame repaints the strip.
+            // Overlay move: backing-store blit, exposed strip painted
+            // from the pixmap in rubberCommitFrame. The overlay paints
+            // by region, not bounding rect, so no suppression needed.
             m_rbExposeRect = dy > 0
                 ? QRect(0, vp->height() - dy, vp->width(), dy)
                 : QRect(0, 0, vp->width(), -dy);
-            vp->setUpdatesEnabled(false);
-            vp->move(m_rbVpGeom.x(), m_rbVpGeom.y() - offset);
-            vp->setUpdatesEnabled(true);
+            if (m_rbOverlay)
+                m_rbOverlay->move(m_rbVpGeom.x(), m_rbVpGeom.y() - offset);
         }
         const intptr_t posBefore = m_rbLastPos;
         rubberApplySelection();   // every render: the midpoint rule decides
         selectionChanged = m_rbLastPos != posBefore;
+        rubberBufferSync(movedLines, dir, selectionChanged);
     } else if (needApply) rubberApplySelection();
 
     return whole != 0 || needApply || selectionChanged;
