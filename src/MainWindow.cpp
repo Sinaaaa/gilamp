@@ -1066,18 +1066,6 @@ void MainWindow::rubberBufferRenderRect(const QRect &rect)
     if (physY < 0) physY += bufH;
     const int firstH = std::min(clipped.height(), bufH - physY);
     m_rbBufferRendering = true;
-    // Render through a QPainter on the ring: the paint-device
-    // overload can copy the backing store, and Scintilla only
-    // invalidated the text-height, endpoint-bounded region when
-    // the selection changed, so the ring inherited stale line
-    // spacing rows and the stale endpoint column. Those travel
-    // with the lines as a dark outline in motion and as black
-    // bars over the indent when the mouse column sits inside
-    // it. The QPainter overload paints the widget directly
-    // into the painter for the full band region. Do not force
-    // the paint with vp->repaint(clipped) instead: repaint
-    // flushes the viewport's whole-line image to screen over
-    // the overlay, and former code blocks blink in.
     QPainter painter(&m_rbBuffer);
     vp->render(&painter, QPoint(clipped.x(), physY),
                QRegion(QRect(clipped.x(), clipped.y(), clipped.width(), firstH)),
@@ -1127,7 +1115,12 @@ void MainWindow::rubberBufferSync(int movedLines, int dir, bool selectionChanged
             m_rbBufferDirtyFull = true;   // cycle reset: mapping changed
         }
     }
-    const int bandLines = movedLines != 0 ? std::abs(movedLines) + 2 : 2;
+    // One extra line beyond the previous selection edge line:
+    // the partial-to-full transition line must never be the
+    // first line in the render rect. The stuck strips are
+    // exactly that line keeping its last-line partial state,
+    // while the new last line (inside the band) repaints fine.
+    const int bandLines = (movedLines != 0 ? std::abs(movedLines) + 2 : 2) + 1;
     const int bandH = std::min(vp->height(), bandLines * m_rbLineH);
     const bool bottom = movedLines != 0 ? movedLines > 0 : dir > 0;
     int bandY = bottom ? vp->height() - bandH : 0;
