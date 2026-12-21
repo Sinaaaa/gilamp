@@ -1107,12 +1107,18 @@ void MainWindow::rubberCommitFrame(bool full)
 {
     if (!m_ed) return;
     if (m_rbBufferActive && m_rbOverlay) {
-        if (m_rbBufferDirtyFull) m_rbOverlay->repaint(m_rbOverlay->rect());
+        // Paint only the visible window of the overlay: offscreen
+        // cycle rows are repainted by the expose strip when the move
+        // brings them in, so painting them now is wasted work.
+        const QRect visible(0, m_rbBufferOffsetPx,
+                            m_rbVpGeom.width(), m_rbVpGeom.height());
+        if (m_rbBufferDirtyFull) m_rbOverlay->repaint(visible);
         else {
             QRect dirty = m_rbBufferDirtyRect;
             if (!m_rbExposeRect.isEmpty())
                 dirty = dirty.isEmpty() ? m_rbExposeRect
                                         : dirty.united(m_rbExposeRect);
+            dirty = dirty.intersected(visible);
             if (!dirty.isEmpty()) m_rbOverlay->repaint(dirty);
             else m_rbOverlay->repaint(0, m_rbBufferOffsetPx, 1, 1);
         }
