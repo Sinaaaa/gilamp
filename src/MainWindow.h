@@ -149,6 +149,7 @@ private:
     intptr_t m_rbLastPos = -1;         // last caret pos applied while rubberbanding
     intptr_t m_rbIdleStyling = 0;      // idle-styling mode paused during the drag, restored on stop
     bool   m_rbFoldHighlightOff = false; // fold-block relation highlight off for the drag, restored on stop
+    bool   m_rbCaretLineOff = false;     // caret line highlight off for the drag, restored on stop
     bool   m_rbFrac = false;          // fractional overlay presentation active
     int    m_rbLineH = 0;              // line height in pixels, for the offset
     int    m_rbOffsetPx = 0;           // current overlay shift up, in pixels

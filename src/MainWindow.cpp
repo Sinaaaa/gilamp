@@ -789,6 +789,16 @@ void MainWindow::rubberStart(const QPoint &pos)
     sci(SCI_MARKERENABLEHIGHLIGHT, 0);
     m_rbFoldHighlightOff = true;
 
+    // No caret line highlight for the drag either: the tint is
+    // painted into the edge band under the selection as each line
+    // becomes the caret line, and the ring then carries it along
+    // with the line, leaving a dark outline on selected lines in
+    // motion. Off before capture, so no highlighted line enters
+    // the ring. rubberStop restores it before the release repaint;
+    // applyStyles always enables it, so restoring to enabled is exact.
+    sci(SCI_SETCARETLINEVISIBLE, 0);
+    m_rbCaretLineOff = true;
+
     rubberFracBegin();
 
     // Fast path for the common case (one stream selection): SCI_SETCURRENTPOS claims the
@@ -824,6 +834,22 @@ void MainWindow::rubberStop()
 {
     if (m_rbRenderTimer) m_rbRenderTimer->stop();
     rubberBufferEnd();   // reveal Scintilla before the final claim/repaint
+    if (m_rbCaretLineOff) {
+        // Caret line highlight back before the release / back-inside
+        // repaint, with the theme colour restored explicitly:
+        // restoring visibility alone can bring back the default
+        // yellow. Visibility last, so no intermediate state paints.
+        if (m_ed) {
+            const QColor caretLine = m_theme.caretLineBackground();
+            sci(SCI_SETCARETLINEBACK,
+                uintptr_t(caretLine.red() | (caretLine.green() << 8)
+                          | (caretLine.blue() << 16)));
+            sci(SCI_SETCARETLINEBACKALPHA, SC_ALPHA_NOALPHA);
+            sci(SCI_SETCARETLINEFRAME, 0);
+            sci(SCI_SETCARETLINEVISIBLE, 1);
+        }
+        m_rbCaretLineOff = false;
+    }
     if (!m_rbScrolling) return;
     m_rbScrolling = false;
     m_rbMouseDirty = false;
@@ -937,6 +963,13 @@ bool MainWindow::rubberBufferBegin()
     if (vp->width() != m_rbVpGeom.width()
             || vp->height() != m_rbVpGeom.height() + m_rbLineH)
         return false;
+    // Paint the whole viewport with the caret line highlight off
+    // before capture: turning it off only invalidated the current
+    // caret line, and the backing store can already carry tint on
+    // lines the caret passed during the inside drag. Without this
+    // the grab copies that stale tint into the ring, where it
+    // travels with the lines as a dark outline in motion.
+    vp->repaint(vp->rect());
     m_rbBuffer = vp->grab(QRect(0, 0, vp->width(), vp->height()));
     if (m_rbBuffer.isNull()) return false;
     m_rbBufferDpr = m_rbBuffer.devicePixelRatioF();
@@ -998,11 +1031,24 @@ void MainWindow::rubberBufferRenderRect(const QRect &rect)
     if (physY < 0) physY += bufH;
     const int firstH = std::min(clipped.height(), bufH - physY);
     m_rbBufferRendering = true;
-    vp->render(&m_rbBuffer, QPoint(clipped.x(), physY),
+    // Render through a QPainter on the ring: the paint-device
+    // overload can copy the backing store, and Scintilla only
+    // invalidated the text-height, endpoint-bounded region when
+    // the selection changed, so the ring inherited stale line
+    // spacing rows and the stale endpoint column. Those travel
+    // with the lines as a dark outline in motion and as black
+    // bars over the indent when the mouse column sits inside
+    // it. The QPainter overload paints the widget directly
+    // into the painter for the full band region. Do not force
+    // the paint with vp->repaint(clipped) instead: repaint
+    // flushes the viewport's whole-line image to screen over
+    // the overlay, and former code blocks blink in.
+    QPainter painter(&m_rbBuffer);
+    vp->render(&painter, QPoint(clipped.x(), physY),
                QRegion(QRect(clipped.x(), clipped.y(), clipped.width(), firstH)),
                QWidget::DrawWindowBackground);
     if (firstH < clipped.height())
-        vp->render(&m_rbBuffer, QPoint(clipped.x(), 0),
+        vp->render(&painter, QPoint(clipped.x(), 0),
                    QRegion(QRect(clipped.x(), clipped.y() + firstH,
                                  clipped.width(), clipped.height() - firstH)),
                    QWidget::DrawWindowBackground);
