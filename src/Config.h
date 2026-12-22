@@ -10,6 +10,7 @@ struct Config {
     int     rubberSpeed = 20;          // rubberband (drag-select) auto-scroll gear 1, lines per second
     double  rubberGear2 = 2.0;         // speed factor once the scroll has run for 3 seconds
     double  rubberGear3 = 5.0;         // speed factor 5 seconds after gear 2 (8 seconds total)
+    int     rubberHorizontalSpeed = 50;   // horizontal rubberband auto-scroll, pixels per second, no gears
     int     rubberFps = 120;           // rubberband render frame rate
     int     vScrollThicknessDivisor = 240;   // vertical painted tab = round(screen width / this), lower = thicker
     int     hScrollThicknessDivisor = 270;   // horizontal painted tab = round(screen height / this), lower = thicker
@@ -21,7 +22,7 @@ struct Config {
     int     menuMarginV = 3;   // ... and the top/bottom edge, px (0 = text touches the edge)
     QString searchFontFamily = QStringLiteral("Monospace");   // bottom search-results bar
     int     searchFontSize   = 10;
-    int     searchHeightPct  = 20;   // max results bar height after a search, % of window
+    int     searchHeightPct  = 20;   // results bar height after a search, % of window
     static QString path();
     void load();
     void save() const;

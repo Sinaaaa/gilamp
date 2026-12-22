@@ -3,11 +3,13 @@
 #include <QColor>
 #include <QComboBox>
 #include <QDialog>
+#include <QList>
 #include "Config.h"
 #include "Theme.h"
 class QFontComboBox;
 class QSpinBox;
 class QDoubleSpinBox;
+class QLabel;
 class PreferencesDialog : public QDialog {
     Q_OBJECT
 public:
@@ -16,7 +18,8 @@ public:
     // Vertical bar: editor style, theme colours, vertical thickness/min-length divisors.
     void setScrollStyle(const QColor &track, const QColor &handle, const QColor &hot,
                         int vThicknessDivisor, int vMinLengthDivisor);
-    void setHeadingColor(const QColor &c);   // section titles (Theme:, Text, Gutter, ...) take the theme's accent
+    // Section heading labels in the theme accent colour.
+    void setHeadingColor(const QColor &color);
 signals:
     void applyRequested();   // Apply button: same work as OK, dialog stays open
 protected:
@@ -29,8 +32,8 @@ private:
     QSpinBox *m_searchHeight;
     QComboBox *m_theme;
     QCheckBox *m_hotSwap;
-    QSpinBox *m_rbSpeed; QDoubleSpinBox *m_rbGear2; QDoubleSpinBox *m_rbGear3; QSpinBox *m_rbFps;
-    QList<class QLabel *> m_headings;
+    QSpinBox *m_rbSpeed; QDoubleSpinBox *m_rbGear2; QDoubleSpinBox *m_rbGear3; QSpinBox *m_rbHorizontalSpeed; QSpinBox *m_rbFps;
+    QList<QLabel *> m_headings;   // section headings, for setHeadingColor
     int m_contentWidth = 0;   // settings content width, for the minimum-width calculation
     QSpinBox *m_vThickDivisor; QSpinBox *m_hThickDivisor;
     QSpinBox *m_hMaxLengthDivisor; QSpinBox *m_vMinLengthDivisor;

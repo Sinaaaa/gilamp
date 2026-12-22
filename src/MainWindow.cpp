@@ -135,6 +135,221 @@ static bool clipboardHasText()
     return md && md->hasText() && !md->text().isEmpty();
 }
 
+// Our own horizontal rubberband scroll, mirroring the vertical one:
+// dragging beyond the left or right edge starts it. The vertical
+// view does not move, so the selection row follows the pointer's y
+// (clamped to the visible rows) while the selection end stays pinned
+// to the edge column. One speed in pixels per second, no gears.
+// State lives in properties on the window so no header member is
+// needed. Scintilla's own horizontal drag autoscroll stays disabled
+// by the drag-point clamp in eventFilter; this drives
+// SCI_SETXOFFSET itself.
+static QElapsedTimer &hRbClock()
+{
+    static QElapsedTimer clock;
+    if (!clock.isValid()) clock.start();
+    return clock;
+}
+static bool hRbActive(QObject *owner)
+{
+    return owner->property("gilampHRbActive").toBool();
+}
+
+// Drag x-offset guard. Clamping the drag points Scintilla sees is
+// not enough to stop the sideways snap: its internal scroll tick
+// replays the last drag point roughly every 100 ms, outside
+// eventFilter, and ButtonMove/ButtonUp both end in
+// EnsureCaretVisible. When the selection end sits on a short line
+// whose text is scrolled off the left, that call snaps xOffset back
+// to the caret. So for the whole left-button drag the x offset is
+// pinned: the only intended change is our horizontal RB tick, which
+// updates the expected value first. Every xOffset change goes
+// through SetHorizontalScrollPos, i.e. the horizontal scrollbar's
+// valueChanged, synchronously and before any paint, so the handler
+// in initEditor can revert an unintended shift in the same call
+// stack and the snapped state is never presented.
+static void dragXGuardStart(QObject *owner, ScintillaEditBase *ed)
+{
+    if (!ed) return;
+    owner->setProperty("gilampDragXGuard", true);
+    owner->setProperty("gilampDragXOffset",
+                       int(ed->send(SCI_GETXOFFSET)));
+    owner->setProperty("gilampDragXRelease", false);
+}
+static void dragXGuardStop(QObject *owner)
+{
+    owner->setProperty("gilampDragXGuard", false);
+    owner->setProperty("gilampDragXRelease", false);
+}
+static void dragXGuardExpect(QObject *owner, int offset)
+{
+    if (owner->property("gilampDragXGuard").toBool())
+        owner->setProperty("gilampDragXOffset", offset);
+}
+static int hRbEdgeX(ScintillaEditBase *ed, int dir)
+{
+    QWidget *vp = ed->viewport();
+    int margins = 0;
+    for (int m = 0; m < 3; ++m) margins += int(ed->send(SCI_GETMARGINWIDTHN, m));
+    int charW = int(ed->send(SCI_TEXTWIDTH, STYLE_DEFAULT,
+                             reinterpret_cast<intptr_t>("M")));
+    if (charW <= 0) charW = 8;
+    const int lo = margins + 2 + charW / 2;
+    const int hi = std::max(lo, vp->width() - 2 - charW / 2);
+    return dir < 0 ? lo : hi;
+}
+static void hRbApplySelection(QObject *owner, ScintillaEditBase *ed)
+{
+    if (!ed || !hRbActive(owner)) return;
+    const int dir = owner->property("gilampHRbDir").toInt();
+    const int y = owner->property("gilampHRbY").toInt();
+    const int x = hRbEdgeX(ed, dir);
+    const bool fastSel = owner->property("gilampHRbFastSel").toBool();
+    // Scintilla's scroll tick replays the last drag point it was
+    // given. If that point still sits on the row where horizontal
+    // RB started, the tick pulls the selection end back to that row
+    // between pointer moves, so vertical selection while beyond
+    // the side edge never sticks. Whenever the row changes, give
+    // Scintilla a clamped move at the edge point on the new row
+    // first: ButtonMove stores it as the replay point even when
+    // its autoscroll throttle skips the selection update. Word,
+    // rectangular and multi selection need that move on every tick
+    // anyway, since the offset scrolling under a fixed point is
+    // what extends them. The synthetic flag stops eventFilter
+    // treating it as the pointer coming back inside, and any
+    // sideways shift Scintilla makes while handling it is undone
+    // synchronously (the x guard also reverts it).
+    if (!fastSel
+            || y != owner->property("gilampHRbSyntheticY").toInt()) {
+        QWidget *vp = ed->viewport();
+        const QPoint clamped(x, y);
+        const auto mods = Qt::KeyboardModifiers(
+            owner->property("gilampHRbModifiers").toInt());
+        QMouseEvent synthetic(QEvent::MouseMove,
+                              QPointF(clamped),
+                              QPointF(vp->mapToGlobal(clamped)),
+                              Qt::NoButton, Qt::LeftButton, mods);
+        const int offsetBefore = int(ed->send(SCI_GETXOFFSET));
+        owner->setProperty("gilampHRbSynthetic", true);
+        QApplication::sendEvent(vp, &synthetic);
+        owner->setProperty("gilampHRbSynthetic", false);
+        owner->setProperty("gilampHRbSyntheticY", y);
+        if (int(ed->send(SCI_GETXOFFSET)) != offsetBefore)
+            ed->send(SCI_SETXOFFSET, uintptr_t(offsetBefore));
+    }
+    if (fastSel) {
+        // Single stream selection: move the caret without claiming
+        // the primary selection on every pixel step, like the
+        // vertical fast path. hRbStop claims it once.
+        const intptr_t pos = ed->send(SCI_POSITIONFROMPOINT, uintptr_t(x), y);
+        if (pos != owner->property("gilampHRbLastPos").toLongLong()) {
+            ed->send(SCI_SETSELECTIONNCARET, 0, pos);
+            owner->setProperty("gilampHRbLastPos", qlonglong(pos));
+        }
+    }
+}
+static void hRbStop(QObject *owner, ScintillaEditBase *ed)
+{
+    if (!hRbActive(owner)) return;
+    owner->setProperty("gilampHRbActive", false);
+    if (QTimer *timer = owner->findChild<QTimer *>(
+            QStringLiteral("gilampHRbTimer")))
+        timer->stop();
+    if (!ed) return;
+    const intptr_t idle = owner->property("gilampHRbIdleStyling").toLongLong();
+    if (idle != SC_IDLESTYLING_NONE)
+        ed->send(SCI_SETIDLESTYLING, uintptr_t(idle));
+    if (owner->property("gilampHRbFastSel").toBool()) {
+        const intptr_t lastPos = owner->property("gilampHRbLastPos").toLongLong();
+        if (lastPos >= 0) ed->send(SCI_SETCURRENTPOS, uintptr_t(lastPos));
+    }
+    ed->setProperty("gilampSuppressRecolour", false);
+}
+static void hRbStart(QObject *owner, ScintillaEditBase *ed, int dir, int y,
+                     Qt::KeyboardModifiers mods, int speedPx, int fps,
+                     std::function<void()> missedRelease)
+{
+    if (!ed || hRbActive(owner)) return;
+    owner->setProperty("gilampHRbActive", true);
+    owner->setProperty("gilampHRbDir", dir);
+    owner->setProperty("gilampHRbY", y);
+    owner->setProperty("gilampHRbSyntheticY", -100000);
+    owner->setProperty("gilampHRbModifiers", int(mods));
+    owner->setProperty("gilampHRbSpeed", std::max(1, speedPx));
+    owner->setProperty("gilampHRbAccum", 0.0);
+    owner->setProperty("gilampHRbLastMs", hRbClock().elapsed());
+    owner->setProperty("gilampHRbNoButtonTicks", 0);
+    owner->setProperty("gilampHRbFastSel",
+                       ed->send(SCI_GETSELECTIONS) == 1
+                       && ed->send(SCI_GETSELECTIONMODE) == SC_SEL_STREAM
+                       && !ed->send(SCI_SELECTIONISRECTANGLE));
+    owner->setProperty("gilampHRbLastPos",
+                       qlonglong(ed->send(SCI_GETCURRENTPOS)));
+    const intptr_t idle = ed->send(SCI_GETIDLESTYLING);
+    owner->setProperty("gilampHRbIdleStyling", qlonglong(idle));
+    if (idle != SC_IDLESTYLING_NONE)
+        ed->send(SCI_SETIDLESTYLING, SC_IDLESTYLING_NONE);
+    ed->setProperty("gilampSuppressRecolour", true);
+    hRbApplySelection(owner, ed);   // selection end to the edge column now
+    QTimer *timer = owner->findChild<QTimer *>(
+        QStringLiteral("gilampHRbTimer"));
+    if (!timer) {
+        timer = new QTimer(owner);
+        timer->setObjectName(QStringLiteral("gilampHRbTimer"));
+        timer->setTimerType(Qt::PreciseTimer);
+        QObject::connect(timer, &QTimer::timeout, owner,
+                         [owner, ed, missedRelease] {
+            if (!hRbActive(owner)) return;
+            if (!(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+                // Same debounce as the vertical step: a genuinely
+                // missed release stops within 8 ticks.
+                const int ticks = owner->property(
+                    "gilampHRbNoButtonTicks").toInt() + 1;
+                owner->setProperty("gilampHRbNoButtonTicks", ticks);
+                if (ticks >= 8) { hRbStop(owner, ed); missedRelease(); }
+                return;
+            }
+            owner->setProperty("gilampHRbNoButtonTicks", 0);
+            const qint64 now = hRbClock().elapsed();
+            const double dt = std::clamp(
+                (now - owner->property("gilampHRbLastMs").toLongLong())
+                    / 1000.0, 0.0, 0.25);
+            owner->setProperty("gilampHRbLastMs", now);
+            const int dir = owner->property("gilampHRbDir").toInt();
+            const int speed = std::max(1, owner->property(
+                "gilampHRbSpeed").toInt());
+            double accum = owner->property("gilampHRbAccum").toDouble()
+                         + dir * speed * dt;
+            const int whole = int(accum);   // truncates toward zero
+            if (whole == 0) {
+                owner->setProperty("gilampHRbAccum", accum);
+                return;
+            }
+            accum -= whole;
+            const int before = int(ed->send(SCI_GETXOFFSET));
+            // Clamp to the scrollbar range ourselves: the guard
+            // would otherwise revert the scrollbar's own clamp
+            // and the offset could run past the end forever.
+            int target = std::max(0, before + whole);
+            if (QScrollBar *hsb = ed->horizontalScrollBar())
+                target = std::min(target, hsb->maximum());
+            // The one intended x change during a drag: tell the
+            // guard before making it, then adopt whatever the
+            // scrollbar clamp actually allowed.
+            dragXGuardExpect(owner, target);
+            ed->send(SCI_SETXOFFSET, uintptr_t(target));
+            const int actual = int(ed->send(SCI_GETXOFFSET));
+            dragXGuardExpect(owner, actual);
+            if (actual == before) accum = 0;   // at the scroll limit
+            owner->setProperty("gilampHRbAccum", accum);
+            if (actual != before) hRbApplySelection(owner, ed);
+        });
+    }
+    const int interval = std::max(1, int(std::lround(
+        1000.0 / std::clamp(fps, 24, 240))));
+    timer->start(interval);
+}
+
 // Banner label with optical vertical centring. QLabel centres the
 // font's ascent/descent box, but descent reserves space below the
 // baseline that most glyphs never use, so the visible text mass
@@ -352,6 +567,42 @@ void MainWindow::initEditor()
     connect(m_ed, &ScintillaEditBase::linesAdded, this, [this]{ updateLineMargin(); });
     if (QScrollBar *vsb = m_ed->verticalScrollBar())
         connect(vsb, &QScrollBar::valueChanged, this, [this](int){ scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); }); });
+    if (QScrollBar *hsb = m_ed->horizontalScrollBar())
+        connect(hsb, &QScrollBar::valueChanged, this, [this, hsb](int value) {
+            // X-offset guard enforcement (see dragXGuardStart).
+            // valueChanged fires synchronously inside Scintilla's
+            // SetHorizontalScrollPos, before paint, so reverting
+            // here means the snapped offset is never shown. This
+            // also catches Scintilla's internal scroll-tick replay,
+            // which no event filter can see.
+            if (!property("gilampDragXGuard").toBool()) return;
+            if (hsb->isSliderDown()) {
+                // The user is dragging the thumb themselves; that
+                // is an intended scroll, adopt it.
+                setProperty("gilampDragXOffset", value);
+                return;
+            }
+            if (!(QGuiApplication::mouseButtons() & Qt::LeftButton)
+                    && !property("gilampDragXRelease").toBool()) {
+                // No drag in progress (missed release, drag-drop
+                // finished outside): disarm rather than fight the
+                // next keyboard/wheel scroll. During the release
+                // itself gilampDragXRelease keeps the guard armed,
+                // because ButtonUp's EnsureCaretVisible is exactly
+                // one of the snaps being prevented.
+                dragXGuardStop(this);
+                return;
+            }
+            int expected = property("gilampDragXOffset").toInt();
+            if (expected > hsb->maximum()) {
+                // Range shrank under the drag (resize, shorter
+                // lines): adopt the clamp instead of fighting it.
+                expected = hsb->maximum();
+                setProperty("gilampDragXOffset", expected);
+            }
+            if (value != expected)
+                sci(SCI_SETXOFFSET, uintptr_t(expected));
+        });
     scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });
     m_ed->setFocus();
 
@@ -518,7 +769,18 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         // and only remaps viewport events to mouseReleaseEvent.
         // Sending to m_ed left Scintilla's mouse capture alive, so
         // hover kept extending the selection after release.
+        // ButtonUp ends in EnsureCaretVisible, which would snap
+        // the view sideways to a short caret line; the x guard
+        // stays armed for the release, then disarms.
+        const int offsetBefore = int(sci(SCI_GETXOFFSET));
+        setProperty("gilampDragSynthetic", true);
+        setProperty("gilampDragXRelease", true);
         QApplication::sendEvent(vp, &synthetic);
+        setProperty("gilampDragSynthetic", false);
+        setProperty("gilampDragXRelease", false);
+        if (int(sci(SCI_GETXOFFSET)) != offsetBefore)
+            sci(SCI_SETXOFFSET, uintptr_t(offsetBefore));
+        dragXGuardStop(this);
     };
 
     // Missed release: the pointer was released on another screen, so
@@ -534,6 +796,7 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             && !(static_cast<QMouseEvent *>(e)->buttons()
                  & Qt::LeftButton)) {
         rubberStop();
+        hRbStop(this, m_ed);
         m_rbDown = false;
         syntheticReleaseAtCaret();
         return true;
@@ -597,8 +860,9 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             return o == vp ? me->position().toPoint()
                            : vp->mapFrom(m_ed, me->position().toPoint());
         };
-        // Scintilla horizontal RB scroll is disabled until we build
-        // our own: clamp every drag point Scintilla sees inside the
+        // Scintilla horizontal RB scroll is disabled and replaced by
+        // our own (hRbStart): clamp every drag point Scintilla sees
+        // inside the
         // text area, a few px clear of both edges. Its autoscroll
         // timer replays the last point it received, so if that point
         // is never beyond the edge (or in the 2 px drag margin where
@@ -631,22 +895,35 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         // the jumped state.
         const auto sendClamped = [this, vp](QMouseEvent *synthetic) {
             const int offsetBefore = int(sci(SCI_GETXOFFSET));
+            setProperty("gilampDragSynthetic", true);
             QApplication::sendEvent(vp, synthetic);
+            setProperty("gilampDragSynthetic", false);
             if (int(sci(SCI_GETXOFFSET)) != offsetBefore)
                 sci(SCI_SETXOFFSET, uintptr_t(offsetBefore));
         };
         switch (e->type()) {
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonDblClick: {
+            if (property("gilampDragSynthetic").toBool()) break;
             const auto *me = static_cast<QMouseEvent *>(e);
             int margins = 0;                                   // presses on the gutter keep Scintilla's line-select behaviour
             for (int m = 0; m < 3; ++m) margins += int(sci(SCI_GETMARGINWIDTHN, m));
+            if (me->button() == Qt::LeftButton) {
+                hRbStop(this, m_ed);
+                // Pin the x offset for the whole drag, gutter
+                // line-select included: selecting a short line
+                // that is scrolled out of view must not snap the
+                // view back to it, with or without RB scrolling.
+                dragXGuardStart(this, m_ed);
+            } else {
+                dragXGuardStop(this);
+            }
             m_rbDown = me->button() == Qt::LeftButton && vpPos(me).x() >= margins;
             if (m_rbDown && vpPos(me).x() != clampDragX(vpPos(me).x())) {
                 // Press in the edge strip: Scintilla would store this
                 // point and its timer would replay it, creeping the
                 // view sideways. Give it the clamped press instead;
-                // the synthetic press re-enters here already clamped.
+                // the synthetic flag lets it straight through.
                 const QPoint clamped(clampDragX(vpPos(me).x()), vpPos(me).y());
                 QMouseEvent synthetic(e->type(),
                                       QPointF(clamped),
@@ -660,6 +937,10 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         }
         case QEvent::MouseMove: {
             const auto *me = static_cast<QMouseEvent *>(e);
+            if (property("gilampDragSynthetic").toBool()
+                    || property("gilampHRbSynthetic").toBool()) {
+                break;   // our own clamped move: straight to Scintilla
+            }
             if (!m_rbDown || !(me->buttons() & Qt::LeftButton)) break;
             // The viewport never shifts, so event y is already in
             // visible-area coords; only the overlay carries the offset.
@@ -667,36 +948,105 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             int y = p.y();
             const int visibleH = m_rbFrac ? m_rbVpGeom.height()
                                            : vp->height();
-            // One-pixel edge strip: Scintilla can start its slow
-            // tickScroll autoscroll from the last inside row before
-            // our outside trigger fires. Swallow that row; one more
-            // pixel starts the overlay, and releasing on the row
-            // still lets ButtonUp select the edge line.
-            if (!m_rbScrolling && (y == 0 || y == visibleH - 1))
-                return true;
-            // Hysteresis: within 4 px inside an edge still counts as
-            // outside while scrolling, so jitter at the boundary cannot
-            // stop and restart the drag and reset the gear clock.
-            if (m_rbScrolling && y >= 0 && y < visibleH && (y < 4 || y >= visibleH - 4))
-                y = y < 4 ? -1 : visibleH;
-            if (y < 0 || y >= visibleH) {    // dragging beyond the top/bottom edge
-                const QPoint pos(p.x(), y);
-                if (!m_rbScrolling) rubberStart(pos);
-                else {
+            // Beyond the left/right edge starts our horizontal RB,
+            // symmetric with beyond the top/bottom for vertical.
+            // The gutter is inside, so dragging there still selects
+            // to the line start without scrolling.
+            const int hDir = p.x() >= vp->width() ? 1
+                           : p.x() < 0 ? -1 : 0;
+            const auto startHorizontal = [this, vp, me, syntheticReleaseAtCaret]
+                                         (int dir, int startY) {
+                hRbStart(this, m_ed, dir, startY, me->modifiers(),
+                         m_cfg.rubberHorizontalSpeed, m_cfg.rubberFps,
+                         [this, syntheticReleaseAtCaret] {
+                             m_rbDown = false;
+                             syntheticReleaseAtCaret();
+                         });
+            };
+            if (hRbActive(this)) {
+                const int dir = property("gilampHRbDir").toInt();
+                const bool backInside = dir > 0
+                    ? p.x() < vp->width() - 4 : p.x() >= 4;
+                if (!backInside) {
+                    // The vertical view is not moving, so vertical
+                    // selection stays available: the row follows
+                    // the pointer, clamped to the visible rows,
+                    // while horizontal RB keeps scrolling. The
+                    // selection is applied (and shown) on the new
+                    // row immediately, not just on the next tick.
+                    bool changed = false;
+                    if (hDir != 0 && hDir != dir) {
+                        // Jumped straight to the opposite edge:
+                        // reverse. The stored replay point is on
+                        // the old edge, so force a fresh synthetic
+                        // move at the new one.
+                        setProperty("gilampHRbDir", hDir);
+                        setProperty("gilampHRbAccum", 0.0);
+                        setProperty("gilampHRbLastMs", hRbClock().elapsed());
+                        setProperty("gilampHRbSyntheticY", -100000);
+                        changed = true;
+                    }
+                    const int clampedY = std::clamp(
+                        p.y(), 0, std::max(0, vp->height() - 1));
+                    if (clampedY != property("gilampHRbY").toInt()) {
+                        setProperty("gilampHRbY", clampedY);
+                        changed = true;
+                    }
+                    if (changed) hRbApplySelection(this, m_ed);
+                    return true;
+                }
+                hRbStop(this, m_ed);
+                scheduleRecolour(this, m_ed, 0,
+                                 [this]{ recolourVisible(m_ed, m_lang, m_theme); });
+                // Fall through: this move is judged normally, so it
+                // can start vertical RB if it is beyond the top or
+                // bottom, exactly like coming back inside vertically.
+            }
+            if (m_rbScrolling) {
+                // Hysteresis: within 4 px inside an edge still counts as
+                // outside while scrolling, so jitter at the boundary cannot
+                // stop and restart the drag and reset the gear clock.
+                if (y >= 0 && y < visibleH && (y < 4 || y >= visibleH - 4))
+                    y = y < 4 ? -1 : visibleH;
+                if (y < 0 || y >= visibleH) {
+                    const QPoint pos(p.x(), y);
                     if (pos.x() != m_rbMouse.x() && !m_rbMouseDirty) {
                         m_rbMouseDirty = true;   // selection column follows x, applied at the next render
                         m_rbMouse = pos;
                     } else m_rbMouse = pos;
+                    return true;   // horizontal movement denied until over
                 }
+                rubberStop();   // back inside vertically
+            } else if (y < 0 || y >= visibleH) {
+                if (hDir != 0) {
+                    // Diagonal jump beyond both edges in one move:
+                    // the larger overshoot wins the axis.
+                    const int dx = hDir > 0 ? p.x() - vp->width() + 1 : -p.x();
+                    const int dy = y < 0 ? -y : y - visibleH + 1;
+                    if (dx > dy) {
+                        startHorizontal(hDir,
+                                        std::clamp(y, 0, visibleH - 1));
+                        return true;
+                    }
+                }
+                rubberStart(QPoint(p.x(), y));
                 return true;    // swallow: Scintilla's own autoscroll depends on mouse distance and moves in whole-line jumps
             }
-            if (m_rbScrolling) rubberStop();   // back inside
-            if (p.x() != clampDragX(p.x())) {
-                // Beyond the side edge (or in the edge strip): give
-                // Scintilla the clamped move so its stored drag point
-                // stays inside and horizontal RB scroll never starts.
-                // Word, rectangular and multi selection all keep
-                // working because Scintilla still drives the drag.
+            if (hDir != 0) {
+                startHorizontal(hDir, std::clamp(y, 0, visibleH - 1));
+                return true;
+            }
+            // Every drag move goes to Scintilla as a clamped
+            // synthetic copy, edge rows included, so selecting
+            // vertically onto the top/bottom visible line (or a
+            // short line scrolled out of view) updates and shows
+            // the selection at once. The stored replay point stays
+            // inside, and the x guard reverts any sideways shift
+            // EnsureCaretVisible tries, including on the internal
+            // tick replay. Word, rectangular and multi selection
+            // all keep working because Scintilla still drives
+            // the drag.
+            {
                 const QPoint clamped(clampDragX(p.x()), y);
                 QMouseEvent synthetic(QEvent::MouseMove,
                                       QPointF(clamped),
@@ -706,14 +1056,15 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
                 sendClamped(&synthetic);
                 return true;
             }
-            break;
         }
         case QEvent::MouseButtonRelease: {
+            if (property("gilampDragSynthetic").toBool()) break;
             const auto *me = static_cast<QMouseEvent *>(e);
             const bool wasScrolling = m_rbScrolling;
+            const bool wasHorizontal = hRbActive(this);
             const bool wasDown = m_rbDown;
-            rubberStop(); m_rbDown = false;
-            if (wasScrolling) {
+            rubberStop(); hRbStop(this, m_ed); m_rbDown = false;
+            if (wasScrolling || wasHorizontal) {
                 // Scintilla still thinks its drag is active. The real
                 // release point is outside, and after the settle scroll
                 // ButtonUp would reselect from it and take the newly
@@ -723,25 +1074,37 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
                 syntheticReleaseAtCaret();
                 return true;
             }
-            if (wasDown && me->button() == Qt::LeftButton
-                    && vpPos(me).x() != clampDragX(vpPos(me).x())) {
-                // Release beyond the side edge: ButtonUp there would
-                // reselect to the line end and snap the view sideways.
-                // Release at the clamped point instead. m_rbDown is
-                // already false, so the synthetic release passes
-                // straight through this filter to Scintilla.
-                const int visibleH = vp->height();
-                const QPoint clamped(clampDragX(vpPos(me).x()),
-                                     std::clamp(vpPos(me).y(), 0,
-                                                std::max(0, visibleH - 1)));
+            if (me->button() == Qt::LeftButton
+                    && property("gilampDragXGuard").toBool()) {
+                // Every left release is delivered as a clamped
+                // synthetic copy with the guard still armed:
+                // ButtonUp reselects from the release point and
+                // ends in EnsureCaretVisible, which snaps the view
+                // sideways to a short caret line even when the
+                // release itself is inside. A gutter press keeps
+                // its margin x so line-select release behaviour is
+                // unchanged; only y is clamped to the visible rows.
+                int margins = 0;
+                for (int m = 0; m < 3; ++m)
+                    margins += int(sci(SCI_GETMARGINWIDTHN, m));
+                const QPoint p = vpPos(me);
+                const QPoint clamped(
+                    wasDown || p.x() >= margins ? clampDragX(p.x())
+                                                : p.x(),
+                    std::clamp(p.y(), 0,
+                               std::max(0, vp->height() - 1)));
                 QMouseEvent synthetic(QEvent::MouseButtonRelease,
                                       QPointF(clamped),
                                       QPointF(vp->mapToGlobal(clamped)),
                                       Qt::LeftButton, Qt::NoButton,
                                       me->modifiers());
+                setProperty("gilampDragXRelease", true);
                 sendClamped(&synthetic);
+                setProperty("gilampDragXRelease", false);
+                dragXGuardStop(this);
                 return true;
             }
+            dragXGuardStop(this);
             break;
         }
         default: break;
@@ -2261,6 +2624,11 @@ void MainWindow::applySelectionVisual()
     const intptr_t fore = bgr(m_theme.selectionText) | (intptr_t(0xff) << 24);
     for (int el : kBacks) sci(SCI_SETELEMENTCOLOUR, uintptr_t(el), back);
     for (int el : kTexts) sci(SCI_SETELEMENTCOLOUR, uintptr_t(el), fore);
+    // Fill the selection to the right edge on lines whose EOL is
+    // selected. A short selected line whose text is scrolled off
+    // the left then still shows as selected across the visible
+    // row, instead of looking unselected.
+    sci(SCI_SETSELEOLFILLED, 1);
 }
 
 void MainWindow::applyStyles()

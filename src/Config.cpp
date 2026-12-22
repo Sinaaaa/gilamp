@@ -23,6 +23,7 @@ void Config::load()
     rubberGear2 = qBound(1.0, s.value(QStringLiteral("Scroll/rubberbandGear2"),
                                       s.value(QStringLiteral("Scroll/rubberbandMultiplier"), rubberGear2)).toDouble(), 20.0);
     rubberGear3 = qBound(1.0, s.value(QStringLiteral("Scroll/rubberbandGear3"), rubberGear3).toDouble(), 20.0);
+    rubberHorizontalSpeed = qBound(1, s.value(QStringLiteral("Scroll/rubberbandHorizontalSpeed"), rubberHorizontalSpeed).toInt(), 2000);
     rubberFps = qBound(24, s.value(QStringLiteral("Scroll/rubberbandFrameRate"), rubberFps).toInt(), 240);
     vScrollThicknessDivisor = qBound(60, s.value(QStringLiteral("Scroll/verticalHandleThicknessDivisor"), vScrollThicknessDivisor).toInt(), 1080);
     hScrollThicknessDivisor = qBound(60, s.value(QStringLiteral("Scroll/horizontalHandleThicknessDivisor"), hScrollThicknessDivisor).toInt(), 1080);
@@ -56,6 +57,7 @@ void Config::save() const
     s.setValue(QStringLiteral("Scroll/rubberbandGear2"), rubberGear2);
     s.setValue(QStringLiteral("Scroll/rubberbandGear3"), rubberGear3);
     s.remove(QStringLiteral("Scroll/rubberbandMultiplier"));   // migrated to rubberbandGear2
+    s.setValue(QStringLiteral("Scroll/rubberbandHorizontalSpeed"), rubberHorizontalSpeed);
     s.setValue(QStringLiteral("Scroll/rubberbandFrameRate"), rubberFps);
     s.setValue(QStringLiteral("Scroll/verticalHandleThicknessDivisor"), vScrollThicknessDivisor);
     s.setValue(QStringLiteral("Scroll/horizontalHandleThicknessDivisor"), hScrollThicknessDivisor);

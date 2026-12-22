@@ -144,6 +144,9 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     m_rbGear3 = new QDoubleSpinBox(this); m_rbGear3->setRange(1.0, 20.0); m_rbGear3->setSingleStep(0.5);
     m_rbGear3->setDecimals(1); m_rbGear3->setSuffix(tr("x")); m_rbGear3->setValue(cfg.rubberGear3);
     m_rbGear3->setToolTip(tr("Applied 5 seconds after gear 2 (8 seconds of auto-scrolling). Default 5x"));
+    m_rbHorizontalSpeed = new QSpinBox(this); m_rbHorizontalSpeed->setRange(1, 2000); m_rbHorizontalSpeed->setSingleStep(5);
+    m_rbHorizontalSpeed->setSuffix(tr(" px/s")); m_rbHorizontalSpeed->setValue(cfg.rubberHorizontalSpeed);
+    m_rbHorizontalSpeed->setToolTip(tr("Pixels per second while drag-selecting beyond the left or right edge. No gears. Default 50"));
     m_rbFps = new QSpinBox(this); m_rbFps->setRange(24, 240); m_rbFps->setSuffix(tr(" fps"));
     m_rbFps->setValue(cfg.rubberFps);
     m_rbFps->setToolTip(tr("How often the view is redrawn while rubberband scrolling. Higher is smoother and costs more CPU. Default 120"));
@@ -169,11 +172,12 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     auto *menuForm = new QFormLayout; menuForm->addRow(tr("Font:"), m_menuFont); menuForm->addRow(tr("Size:"), m_menuSize);
     menuForm->addRow(tr("Horizontal margin:"), m_menuMarginH); menuForm->addRow(tr("Vertical margin:"), m_menuMarginV);
     auto *searchForm = new QFormLayout; searchForm->addRow(tr("Font:"), m_searchFont); searchForm->addRow(tr("Size:"), m_searchSize);
-    searchForm->addRow(tr("Max Height after search:"), m_searchHeight);
+    searchForm->addRow(tr("Height after search:"), m_searchHeight);
     auto *scrollForm = new QFormLayout;
     scrollForm->addRow(tr("Rubberband scrolling speed:"), m_rbSpeed);
     scrollForm->addRow(tr("Rubberband scrolling gear 2:"), m_rbGear2);
     scrollForm->addRow(tr("Rubberband scrolling gear 3:"), m_rbGear3);
+    scrollForm->addRow(tr("Horizontal Rubberband Scroll Speed:"), m_rbHorizontalSpeed);
     scrollForm->addRow(tr("Rubberband frame rate:"), m_rbFps);
     scrollForm->addRow(tr("Vertical tab thickness divisor:"), m_vThickDivisor);
     scrollForm->addRow(tr("Horizontal tab thickness divisor:"), m_hThickDivisor);
@@ -190,13 +194,17 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     auto *content = new QWidget;
     auto *lay = new QVBoxLayout(content);
-    const auto heading = [this, lay](const QString &t) { auto *l = new QLabel(t); m_headings.append(l); lay->addWidget(l); };
-    heading(tr("Theme:")); lay->addLayout(themeForm); lay->addWidget(m_hotSwap);
-    heading(tr("Text (opened file):")); lay->addLayout(textForm);
-    heading(tr("Gutter (line numbers, fold boxes):")); lay->addLayout(gutterForm);
-    heading(tr("Menu (top bar):")); lay->addLayout(menuForm);
-    heading(tr("Search bar (results):")); lay->addLayout(searchForm);
-    heading(tr("Scrolling:")); lay->addLayout(scrollForm);
+    const auto addHeading = [this, lay](const QString &text) {
+        auto *heading = new QLabel(text);
+        m_headings.append(heading);
+        lay->addWidget(heading);
+    };
+    addHeading(tr("Theme:")); lay->addLayout(themeForm); lay->addWidget(m_hotSwap);
+    addHeading(tr("Text (opened file):")); lay->addLayout(textForm);
+    addHeading(tr("Gutter (line numbers, fold boxes):")); lay->addLayout(gutterForm);
+    addHeading(tr("Menu (top bar):")); lay->addLayout(menuForm);
+    addHeading(tr("Search bar (results):")); lay->addLayout(searchForm);
+    addHeading(tr("Scrolling:")); lay->addLayout(scrollForm);
     // All the settings live in a scroll area capped to roughly the old dialog height, so more
     // sections can be added without growing the window; OK/Cancel stay pinned underneath.
     auto *scroll = new QScrollArea(this);
@@ -236,9 +244,19 @@ void PreferencesDialog::apply(Config &cfg) const
     cfg.searchFontFamily = m_searchFont->currentFont().family(); cfg.searchFontSize = m_searchSize->value();
     cfg.searchHeightPct = m_searchHeight->value();
     cfg.theme = m_theme->currentText(); cfg.hotSwap = m_hotSwap->isChecked();
-    cfg.rubberSpeed = m_rbSpeed->value(); cfg.rubberGear2 = m_rbGear2->value(); cfg.rubberGear3 = m_rbGear3->value(); cfg.rubberFps = m_rbFps->value();
+    cfg.rubberSpeed = m_rbSpeed->value(); cfg.rubberGear2 = m_rbGear2->value(); cfg.rubberGear3 = m_rbGear3->value(); cfg.rubberHorizontalSpeed = m_rbHorizontalSpeed->value(); cfg.rubberFps = m_rbFps->value();
     cfg.vScrollThicknessDivisor = m_vThickDivisor->value(); cfg.hScrollThicknessDivisor = m_hThickDivisor->value();
     cfg.hScrollMaxLengthDivisor = m_hMaxLengthDivisor->value(); cfg.vScrollMinLengthDivisor = m_vMinLengthDivisor->value();
+}
+
+void PreferencesDialog::setHeadingColor(const QColor &color)
+{
+    for (QLabel *heading : m_headings) {
+        QPalette pal = heading->palette();
+        pal.setColor(QPalette::WindowText, color);
+        pal.setColor(QPalette::Text, color);
+        heading->setPalette(pal);
+    }
 }
 
 void PreferencesDialog::setScrollStyle(const QColor &track, const QColor &handle, const QColor &hot,
@@ -253,13 +271,4 @@ void PreferencesDialog::setScrollStyle(const QColor &track, const QColor &handle
     if (auto *tc = dynamic_cast<ThemeComboBox *>(m_theme)) tc->setPopupScrollStyle(handle, hot, vThicknessDivisor, vMinLengthDivisor);
     // Reserve the bar's real thickness, not the default style extent used at construction.
     setMinimumWidth(m_contentWidth + bar->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, bar) + 12);
-}
-
-void PreferencesDialog::setHeadingColor(const QColor &c)
-{
-    for (QLabel *l : m_headings) {
-        QPalette pal = l->palette();
-        pal.setColor(QPalette::WindowText, c);
-        l->setPalette(pal);
-    }
 }
