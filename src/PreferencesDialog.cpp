@@ -183,7 +183,14 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
     scrollForm->addRow(tr("Horizontal tab thickness divisor:"), m_hThickDivisor);
     scrollForm->addRow(tr("Horizontal tab max length divisor:"), m_hMaxLengthDivisor);
     scrollForm->addRow(tr("Vertical tab min length divisor:"), m_vMinLengthDivisor);
-    auto *themeForm = new QFormLayout; themeForm->addRow(tr("Theme:"), m_theme);
+    auto *themeForm = new QFormLayout;
+    // No separate Theme category heading: the row label itself takes
+    // the heading colour (via m_headings / setHeadingColor), so
+    // "Theme:" is not said twice.
+    auto *themeLabel = new QLabel(tr("Theme:"));
+    themeLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_headings.append(themeLabel);
+    themeForm->addRow(themeLabel, m_theme);
     // Hand-made buttons: setting standard buttons pulls the style's green-arrow / red-cross icons.
     auto *buttons = new QDialogButtonBox(this);
     buttons->addButton(tr("OK"), QDialogButtonBox::AcceptRole);
@@ -199,7 +206,7 @@ PreferencesDialog::PreferencesDialog(const Config &cfg, QWidget *parent) : QDial
         m_headings.append(heading);
         lay->addWidget(heading);
     };
-    addHeading(tr("Theme:")); lay->addLayout(themeForm); lay->addWidget(m_hotSwap);
+    lay->addLayout(themeForm); lay->addWidget(m_hotSwap);
     addHeading(tr("Text (opened file):")); lay->addLayout(textForm);
     addHeading(tr("Gutter (line numbers, fold boxes):")); lay->addLayout(gutterForm);
     addHeading(tr("Menu (top bar):")); lay->addLayout(menuForm);
