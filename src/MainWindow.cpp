@@ -497,6 +497,48 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         return false;
     }
 
+    // Synthetic ButtonUp at the caret point: clears Scintilla's drag
+    // state without reselecting from wherever the real pointer is.
+    const auto syntheticReleaseAtCaret = [this] {
+        if (!m_ed) return;
+        QWidget *vp = m_ed->viewport();
+        const intptr_t caret = sci(SCI_GETCURRENTPOS);
+        const QPoint localVp(
+            std::clamp(int(sci(SCI_POINTXFROMPOSITION, 0, caret)),
+                       0, std::max(0, vp->width() - 1)),
+            std::clamp(int(sci(SCI_POINTYFROMPOSITION, 0, caret)),
+                       0, std::max(0, vp->height() - 1)));
+        QMouseEvent synthetic(QEvent::MouseButtonRelease,
+                              QPointF(localVp),
+                              QPointF(vp->mapToGlobal(localVp)),
+                              Qt::LeftButton, Qt::NoButton,
+                              QGuiApplication::keyboardModifiers());
+        // Must go to the viewport, not m_ed: QAbstractScrollArea
+        // ignores mouse events delivered to the scroll area itself
+        // and only remaps viewport events to mouseReleaseEvent.
+        // Sending to m_ed left Scintilla's mouse capture alive, so
+        // hover kept extending the selection after release.
+        QApplication::sendEvent(vp, &synthetic);
+    };
+
+    // Missed release: the pointer was released on another screen, so
+    // no Release ever arrived and QGuiApplication::mouseButtons()
+    // still reports Left held (hence noBtn never trips in
+    // rubberStep). But the return Move events tell the truth:
+    // buttons has no Left. Trust the event over the stuck app
+    // state. Finish exactly like a release and swallow the move,
+    // or Scintilla, which still thinks its drag is active, receives
+    // the hover move and pulls the selection end to the returned
+    // cursor while the RB timer keeps forcing it to the edge line.
+    if (m_ed && m_rbDown && e->type() == QEvent::MouseMove
+            && !(static_cast<QMouseEvent *>(e)->buttons()
+                 & Qt::LeftButton)) {
+        rubberStop();
+        m_rbDown = false;
+        syntheticReleaseAtCaret();
+        return true;
+    }
+
     if (m_rbBufferActive && !m_rbBufferRendering && m_ed
             && o == m_ed->viewport() && e->type() == QEvent::Paint)
         return true;   // overlay is presenting; Scintilla paints only into the pixmap
@@ -555,6 +597,44 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             return o == vp ? me->position().toPoint()
                            : vp->mapFrom(m_ed, me->position().toPoint());
         };
+        // Scintilla horizontal RB scroll is disabled until we build
+        // our own: clamp every drag point Scintilla sees inside the
+        // text area, a few px clear of both edges. Its autoscroll
+        // timer replays the last point it received, so if that point
+        // is never beyond the edge (or in the 2 px drag margin where
+        // EnsureCaretVisible starts shifting), the selection end can
+        // never jump to a long line's end and the x offset never
+        // moves during a drag. Keyboard, wheel and scrollbar
+        // horizontal scrolling are untouched.
+        const auto clampDragX = [this, vp](int x) {
+            int margins = 0;
+            for (int m = 0; m < 3; ++m) margins += int(sci(SCI_GETMARGINWIDTHN, m));
+            // The point alone being inside is not enough: Scintilla
+            // rounds it to a character boundary, up to half a
+            // character beyond the point. At width - 4 that boundary
+            // could still reach the right edge, triggering its slop
+            // shift sideways, which the timer replay then reversed
+            // through the anchor adjustment: the visible 2-3
+            // character jump and return. Keep the boundary itself
+            // clear of both edges.
+            int charW = int(sci(SCI_TEXTWIDTH, STYLE_DEFAULT,
+                                reinterpret_cast<intptr_t>("M")));
+            if (charW <= 0) charW = 8;
+            const int lo = margins + 2 + charW / 2;
+            const int hi = std::max(lo, vp->width() - 2 - charW / 2);
+            return std::clamp(x, lo, hi);
+        };
+        // A clamped synthetic event should never move the view
+        // sideways. If Scintilla shifts the x offset while handling
+        // it anyway (anchor adjustment, a tab straddling the edge),
+        // undo that shift synchronously, before any paint can show
+        // the jumped state.
+        const auto sendClamped = [this, vp](QMouseEvent *synthetic) {
+            const int offsetBefore = int(sci(SCI_GETXOFFSET));
+            QApplication::sendEvent(vp, synthetic);
+            if (int(sci(SCI_GETXOFFSET)) != offsetBefore)
+                sci(SCI_SETXOFFSET, uintptr_t(offsetBefore));
+        };
         switch (e->type()) {
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonDblClick: {
@@ -562,6 +642,20 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             int margins = 0;                                   // presses on the gutter keep Scintilla's line-select behaviour
             for (int m = 0; m < 3; ++m) margins += int(sci(SCI_GETMARGINWIDTHN, m));
             m_rbDown = me->button() == Qt::LeftButton && vpPos(me).x() >= margins;
+            if (m_rbDown && vpPos(me).x() != clampDragX(vpPos(me).x())) {
+                // Press in the edge strip: Scintilla would store this
+                // point and its timer would replay it, creeping the
+                // view sideways. Give it the clamped press instead;
+                // the synthetic press re-enters here already clamped.
+                const QPoint clamped(clampDragX(vpPos(me).x()), vpPos(me).y());
+                QMouseEvent synthetic(e->type(),
+                                      QPointF(clamped),
+                                      QPointF(vp->mapToGlobal(clamped)),
+                                      Qt::LeftButton, me->buttons(),
+                                      me->modifiers());
+                sendClamped(&synthetic);
+                return true;
+            }
             break;
         }
         case QEvent::MouseMove: {
@@ -596,11 +690,28 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
                 }
                 return true;    // swallow: Scintilla's own autoscroll depends on mouse distance and moves in whole-line jumps
             }
-            if (m_rbScrolling) rubberStop();   // back inside: Scintilla drives the selection again
+            if (m_rbScrolling) rubberStop();   // back inside
+            if (p.x() != clampDragX(p.x())) {
+                // Beyond the side edge (or in the edge strip): give
+                // Scintilla the clamped move so its stored drag point
+                // stays inside and horizontal RB scroll never starts.
+                // Word, rectangular and multi selection all keep
+                // working because Scintilla still drives the drag.
+                const QPoint clamped(clampDragX(p.x()), y);
+                QMouseEvent synthetic(QEvent::MouseMove,
+                                      QPointF(clamped),
+                                      QPointF(vp->mapToGlobal(clamped)),
+                                      Qt::NoButton, me->buttons(),
+                                      me->modifiers());
+                sendClamped(&synthetic);
+                return true;
+            }
             break;
         }
         case QEvent::MouseButtonRelease: {
+            const auto *me = static_cast<QMouseEvent *>(e);
             const bool wasScrolling = m_rbScrolling;
+            const bool wasDown = m_rbDown;
             rubberStop(); m_rbDown = false;
             if (wasScrolling) {
                 // Scintilla still thinks its drag is active. The real
@@ -609,24 +720,26 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
                 // exposed edge line. Give it ButtonUp at the caret
                 // point instead, so capture/drag state still clears,
                 // and swallow the outside release.
-                const intptr_t caret = sci(SCI_GETCURRENTPOS);
-                const QPoint localVp(
-                    std::clamp(int(sci(SCI_POINTXFROMPOSITION, 0, caret)),
-                               0, std::max(0, vp->width() - 1)),
-                    std::clamp(int(sci(SCI_POINTYFROMPOSITION, 0, caret)),
-                               0, std::max(0, vp->height() - 1)));
+                syntheticReleaseAtCaret();
+                return true;
+            }
+            if (wasDown && me->button() == Qt::LeftButton
+                    && vpPos(me).x() != clampDragX(vpPos(me).x())) {
+                // Release beyond the side edge: ButtonUp there would
+                // reselect to the line end and snap the view sideways.
+                // Release at the clamped point instead. m_rbDown is
+                // already false, so the synthetic release passes
+                // straight through this filter to Scintilla.
+                const int visibleH = vp->height();
+                const QPoint clamped(clampDragX(vpPos(me).x()),
+                                     std::clamp(vpPos(me).y(), 0,
+                                                std::max(0, visibleH - 1)));
                 QMouseEvent synthetic(QEvent::MouseButtonRelease,
-                                      QPointF(localVp),
-                                      QPointF(vp->mapToGlobal(localVp)),
+                                      QPointF(clamped),
+                                      QPointF(vp->mapToGlobal(clamped)),
                                       Qt::LeftButton, Qt::NoButton,
-                                      QGuiApplication::keyboardModifiers());
-                // Must go to the viewport, not m_ed: QAbstractScrollArea
-                // ignores mouse events delivered to the scroll area
-                // itself and only remaps viewport events to
-                // mouseReleaseEvent. Sending to m_ed left Scintilla's
-                // mouse capture alive, so hover kept extending the
-                // selection after release.
-                QApplication::sendEvent(vp, &synthetic);
+                                      me->modifiers());
+                sendClamped(&synthetic);
                 return true;
             }
             break;
@@ -1197,7 +1310,17 @@ void MainWindow::rubberApplySelection()
 {
     QWidget *vp = m_ed->viewport();
     const int dir = m_rbMouse.y() < 0 ? -1 : 1;
-    const int x = std::clamp(m_rbMouse.x(), 0, std::max(0, vp->width() - 1));
+    // Same clamp as drag points: the selection column stops a few px
+    // clear of the side edges, so the caret never sits where
+    // Scintilla would start shifting the view sideways.
+    int margins = 0;
+    for (int m = 0; m < 3; ++m) margins += int(sci(SCI_GETMARGINWIDTHN, m));
+    int charW = int(sci(SCI_TEXTWIDTH, STYLE_DEFAULT,
+                        reinterpret_cast<intptr_t>("M")));
+    if (charW <= 0) charW = 8;
+    const int xLo = margins + 2 + charW / 2;
+    const int xHi = std::max(xLo, vp->width() - 2 - charW / 2);
+    const int x = std::clamp(m_rbMouse.x(), xLo, xHi);
     // Fractional mode: the visible window is [offset, offset + visibleH) in
     // viewport coords. Midpoint rule: the incoming line is selected once
     // half of it has crossed the edge.
