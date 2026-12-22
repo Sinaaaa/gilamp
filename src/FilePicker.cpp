@@ -150,6 +150,13 @@ FilePicker::FilePicker(Mode mode, QWidget *parent) : QDialog(parent), m_mode(mod
     lay->addWidget(m_status);
     lay->addLayout(bottom);
 
+    // m_status is only for errors / the overwrite warning. Left visible while
+    // empty it still reserves a full text line above Name, plus spacing on both
+    // sides. Start it hidden and take that height out of the window, rather
+    // than giving it to the panes; setStatus() puts it back while showing.
+    m_status->hide();
+    resize(width(), height() - m_status->sizeHint().height() - lay->spacing());
+
     // --- wiring ---
     // Enter is handled ONLY by the default button (QLineEdit would otherwise fire returnPressed
     // AND the default button, as noted in Search.h), so no returnPressed connections here.
@@ -323,7 +330,18 @@ void FilePicker::finish(const QString &path)
     emit picked(path);
 }
 
-void FilePicker::setStatus(const QString &text) { m_status->setText(text); }
+void FilePicker::setStatus(const QString &text)
+{
+    const bool show = !text.isEmpty();
+    const bool shown = !m_status->isHidden();   // isVisible() is false until the dialog itself shows
+    m_status->setText(text);
+    if (show == shown) return;
+    m_status->setVisible(show);
+    // Grow/shrink the window by the status line and its spacing, so showing or
+    // clearing a message does not change the pane height.
+    const int delta = m_status->sizeHint().height() + layout()->spacing();
+    resize(width(), height() + (show ? delta : -delta));
+}
 
 void FilePicker::resetConfirm()
 {
