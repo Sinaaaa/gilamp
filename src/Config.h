@@ -25,5 +25,9 @@ struct Config {
     int     searchHeightPct  = 20;   // results bar height after a search, % of window
     static QString path();
     void load();
-    void save() const;
+    bool save() const;   // false if the file could not be written (e.g. root-owned config)
+    // Italic fallback cache in the same file ([Cache] italicKey / italicFamily).
+    // Goes through Config so root runs restore ownership exactly like save() does.
+    static QString italicCacheFamily(const QString &key);
+    static void saveItalicCache(const QString &key, const QString &family);
 };

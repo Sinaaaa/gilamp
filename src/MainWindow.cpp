@@ -45,7 +45,6 @@
 #include <QFont>
 #include <QPlainTextEdit>
 #include <QPalette>
-#include <QSettings>
 #include <QResizeEvent>
 #include <QFrame>
 #include <QScrollBar>
@@ -2568,10 +2567,8 @@ static QString italicFamilyFor(const QString &family, int size)
     QString result = family;
     if (!hasItalic(family) && !hasItalic(QFontInfo(QFont(family)).family())) {
         // second check above resolves aliases like "Monospace"
-        QSettings cache(Config::path(), QSettings::IniFormat);
-        const QString remembered = cache.value(QStringLiteral("Cache/italicFamily")).toString();
-        if (cache.value(QStringLiteral("Cache/italicKey")).toString() == diskKey
-                && !remembered.isEmpty() && (remembered == family || QFontDatabase::hasFamily(remembered))) {
+        const QString remembered = Config::italicCacheFamily(diskKey);
+        if (!remembered.isEmpty() && (remembered == family || QFontDatabase::hasFamily(remembered))) {
             result = remembered;                        // same font and size as last run: skip the scan
         } else {
             const QString probe = QStringLiteral("MMMMMMMMMM");
@@ -2591,9 +2588,7 @@ static QString italicFamilyFor(const QString &family, int size)
             }
             if (!best.isEmpty())
                 result = best;
-            cache.setValue(QStringLiteral("Cache/italicKey"), diskKey);   // remember for the next launch
-            cache.setValue(QStringLiteral("Cache/italicFamily"), result);
-            cache.sync();
+            Config::saveItalicCache(diskKey, result);   // remember for the next launch
         }
     }
     cachedFamily = family;
@@ -3512,7 +3507,9 @@ void MainWindow::preferences()
     dlg->setWindowModality(Qt::NonModal);
     auto applyPrefs = [this, dlg]{
         dlg->apply(m_cfg);
-        m_cfg.save();
+        if (!m_cfg.save())
+            showCritical(this, tr("GiLamp"),
+                         tr("Cannot save preferences to %1.").arg(Config::path()));
         applyTheme();
         applyStyles();
         dlg->setHeadingColor(m_theme.headingAccent());
