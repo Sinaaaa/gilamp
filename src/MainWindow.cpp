@@ -193,7 +193,10 @@ static int hRbEdgeX(ScintillaEditBase *ed, int dir)
     int charW = int(ed->send(SCI_TEXTWIDTH, STYLE_DEFAULT,
                              reinterpret_cast<intptr_t>("M")));
     if (charW <= 0) charW = 8;
-    const int lo = margins + 2 + charW / 2;
+    // Same edge points as clampDragX: left in the first
+    // character's left half, right boundary clear of the edge.
+    // Do not mirror them.
+    const int lo = margins + 2;
     const int hi = std::max(lo, vp->width() - 2 - charW / 2);
     return dir < 0 ? lo : hi;
 }
@@ -861,29 +864,37 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         };
         // Scintilla horizontal RB scroll is disabled and replaced by
         // our own (hRbStart): clamp every drag point Scintilla sees
-        // inside the
-        // text area, a few px clear of both edges. Its autoscroll
-        // timer replays the last point it received, so if that point
-        // is never beyond the edge (or in the 2 px drag margin where
-        // EnsureCaretVisible starts shifting), the selection end can
-        // never jump to a long line's end and the x offset never
-        // moves during a drag. Keyboard, wheel and scrollbar
-        // horizontal scrolling are untouched.
+        // inside the text area. Its autoscroll timer replays the
+        // last point it received, so if that point is never beyond
+        // the edge, the selection end can never jump to a long
+        // line's end and the x offset never moves during a drag.
+        // Keyboard, wheel and scrollbar horizontal scrolling are
+        // untouched.
         const auto clampDragX = [this, vp](int x) {
             int margins = 0;
             for (int m = 0; m < 3; ++m) margins += int(sci(SCI_GETMARGINWIDTHN, m));
-            // The point alone being inside is not enough: Scintilla
-            // rounds it to a character boundary, up to half a
-            // character beyond the point. At width - 4 that boundary
-            // could still reach the right edge, triggering its slop
-            // shift sideways, which the timer replay then reversed
-            // through the anchor adjustment: the visible 2-3
-            // character jump and return. Keep the boundary itself
-            // clear of both edges.
+            // The right point alone being inside is not enough:
+            // Scintilla rounds it to a character boundary, up to
+            // half a character beyond the point. At width - 4 that
+            // boundary could still reach the right edge, triggering
+            // its slop shift sideways, which the timer replay then
+            // reversed through the anchor adjustment: the visible
+            // 2-3 character jump and return. Keep the right boundary
+            // itself clear of the edge.
+            // The left side must not mirror this: text starts at
+            // margins + 1, so margins + 2 + charW / 2 is already in
+            // the right half of the first character and rounds to
+            // after it, making the first character unselectable.
+            // margins + 2 is in its left half and rounds to the
+            // line start, whose boundary sits exactly on the text
+            // edge; that does not trigger the slop shift. When
+            // scrolled sideways a straddling boundary can still
+            // make EnsureCaretVisible try to shift, but the x guard
+            // / sendClamped revert that like a short line's.
             int charW = int(sci(SCI_TEXTWIDTH, STYLE_DEFAULT,
                                 reinterpret_cast<intptr_t>("M")));
             if (charW <= 0) charW = 8;
-            const int lo = margins + 2 + charW / 2;
+            const int lo = margins + 2;
             const int hi = std::max(lo, vp->width() - 2 - charW / 2);
             return std::clamp(x, lo, hi);
         };
@@ -1672,15 +1683,16 @@ void MainWindow::rubberApplySelection()
 {
     QWidget *vp = m_ed->viewport();
     const int dir = m_rbMouse.y() < 0 ? -1 : 1;
-    // Same clamp as drag points: the selection column stops a few px
-    // clear of the side edges, so the caret never sits where
-    // Scintilla would start shifting the view sideways.
+    // Same clamp as drag points (see clampDragX): right column
+    // keeps the boundary clear of the edge, left column stays in
+    // the first character's left half so the edge line can
+    // select to the line start.
     int margins = 0;
     for (int m = 0; m < 3; ++m) margins += int(sci(SCI_GETMARGINWIDTHN, m));
     int charW = int(sci(SCI_TEXTWIDTH, STYLE_DEFAULT,
                         reinterpret_cast<intptr_t>("M")));
     if (charW <= 0) charW = 8;
-    const int xLo = margins + 2 + charW / 2;
+    const int xLo = margins + 2;
     const int xHi = std::max(xLo, vp->width() - 2 - charW / 2);
     const int x = std::clamp(m_rbMouse.x(), xLo, xHi);
     // Fractional mode: the visible window is [offset, offset + visibleH) in
