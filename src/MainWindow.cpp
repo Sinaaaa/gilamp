@@ -567,6 +567,20 @@ void MainWindow::initEditor()
     connect(m_rbRenderTimer, &QTimer::timeout, this, &MainWindow::rubberRenderTick);
     connect(m_ed, &ScintillaEditBase::savePointChanged, this, [this](bool){ updateTitle(); });
     connect(m_ed, &ScintillaEditBase::linesAdded, this, [this]{ updateLineMargin(); });
+    // Any text change rewinds Scintilla's styled position to the edit, so the
+    // next paint relexes everything below it and overwrites the contextual
+    // custom styles (200..207) with plain lexer styles. The 40 ms recolour
+    // timer then restored them one frame later: declaration keywords flashed
+    // back to italic Keyword (local/function in Lua) and, the italic face
+    // having a different advance, the whole line shifted and shifted back.
+    // Flag the edit here; eventFilter() recolours before that paint instead.
+    connect(m_ed, &ScintillaEditBase::modified, this,
+            [ed = m_ed](Scintilla::ModificationFlags type, long, long, long,
+                        const QByteArray &, long,
+                        Scintilla::FoldLevel, Scintilla::FoldLevel) {
+                if (static_cast<int>(type) & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))
+                    ed->setProperty("gilampRecolourBeforePaint", true);
+            });
     if (QScrollBar *vsb = m_ed->verticalScrollBar())
         connect(vsb, &QScrollBar::valueChanged, this, [this](int){ scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); }); });
     if (QScrollBar *hsb = m_ed->horizontalScrollBar())
@@ -807,6 +821,23 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
     if (m_rbBufferActive && !m_rbBufferRendering && m_ed
             && o == m_ed->viewport() && e->type() == QEvent::Paint)
         return true;   // overlay is presenting; Scintilla paints only into the pixmap
+
+    // Recolour an edit before Scintilla paints it (see the modified
+    // connection in initEditor): this filter runs ahead of the viewport's
+    // paintEvent, and recolourVisible() marks the scanned range styled, so
+    // the paint's own lexing cannot overwrite the custom styles again.
+    // The queued 40 ms run is then redundant; gilampRecolourSkip tells it
+    // so (scheduleRecolour clears the skip if a new request arrives after
+    // this flush, as that request is not covered by it). No m_lang means
+    // no contextual paint to protect, so plain text keeps the old path.
+    if (m_ed && m_lang && !m_rbBufferActive && o == m_ed->viewport()
+            && e->type() == QEvent::Paint
+            && m_ed->property("gilampRecolourBeforePaint").toBool()) {
+        m_ed->setProperty("gilampRecolourBeforePaint", false);
+        if (m_ed->property("gilampRecolourPending").toBool())
+            m_ed->setProperty("gilampRecolourSkip", true);
+        recolourVisible(m_ed, m_lang, m_theme);
+    }
 
     if (m_ed && (o == m_ed || o == m_ed->viewport())
             && (e->type() == QEvent::KeyPress || e->type() == QEvent::Wheel
@@ -2255,10 +2286,21 @@ static void scheduleRecolour(QObject *context, ScintillaEditBase *ed, int delayM
 {
     if (!context || !ed) return;
     if (ed->property("gilampSuppressRecolour").toBool()) return;   // rubberband drag: recolour once on stop, not 25x/s
-    if (ed->property("gilampRecolourPending").toBool()) return;   // coalesce: the pending run reads current state
+    if (ed->property("gilampRecolourPending").toBool()) {
+        // Coalesce: the pending run reads current state. Unless it was
+        // already flushed before a paint (gilampRecolourSkip): this request
+        // arrived after that flush, so the pending run must still happen.
+        ed->setProperty("gilampRecolourSkip", false);
+        return;
+    }
     ed->setProperty("gilampRecolourPending", true);
+    ed->setProperty("gilampRecolourSkip", false);
     QTimer::singleShot(delayMs, context, [ed, run = std::move(run)]{
         ed->setProperty("gilampRecolourPending", false);
+        if (ed->property("gilampRecolourSkip").toBool()) {
+            ed->setProperty("gilampRecolourSkip", false);
+            return;   // already recoloured before the paint that showed the edit
+        }
         run();
     });
 }
