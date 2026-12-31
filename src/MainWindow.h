@@ -51,6 +51,7 @@ private:
     void startEditorInit();   // runs once: forces the first paint, then builds the editor
     void applyStyles();
     void applyLexer();
+    void warmFonts(intptr_t line, quint64 id);
     void setLanguageFor(const QString &path, qint64 size = 0);
     void updateLineMargin(bool force = false);
     int  foldWidth() const;

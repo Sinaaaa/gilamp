@@ -3368,6 +3368,27 @@ void MainWindow::finishLoad(std::shared_ptr<LoadJob> job)
     const QString path = m_path;
     QTimer::singleShot(0, [path]{ FileHistory::add(path); });
     scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });   // after the swap paints: visible range only, never on the load path
+    QTimer::singleShot(50, this, [this, id = job->id]{ warmFonts(0, id); });
+}
+
+// Load fallback fonts in idle slices, so the first scroll does not stall on them.
+void MainWindow::warmFonts(intptr_t line, quint64 id)
+{
+    if (!m_ed || id != m_loadSeq) return;                 // another file since
+    const intptr_t count = std::min<intptr_t>(sci(SCI_GETLINECOUNT), 2000);
+    for (; line < count; ++line) {
+        const intptr_t len = sci(SCI_LINELENGTH, line);
+        if (len <= 0 || len > 1000) continue;
+        std::string text(size_t(len) + 1, '\0');
+        sci(SCI_GETLINE, line, reinterpret_cast<intptr_t>(text.data()));
+        if (std::all_of(text.begin(), text.end(),
+                        [](char c){ return static_cast<unsigned char>(c) < 0x80; }))
+            continue;
+        for (int style = 0; style <= 5; ++style)          // the props lexer's styles
+            sci(SCI_TEXTWIDTH, style, reinterpret_cast<intptr_t>(text.c_str()));
+        QTimer::singleShot(0, this, [this, line, id]{ warmFonts(line + 1, id); });
+        return;                                           // let input and paint run
+    }
 }
 
 MainWindow::~MainWindow()
