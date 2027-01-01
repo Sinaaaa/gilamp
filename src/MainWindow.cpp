@@ -2862,9 +2862,8 @@ void MainWindow::updateLineMargin(bool force)
 
 void MainWindow::updateTitle()
 {
-    const QString name = m_path.isEmpty() ? tr("Untitled") : QFileInfo(m_path).fileName();
-    setWindowModified(m_ed && sci(SCI_GETMODIFY));
-    setWindowTitle(name + QStringLiteral("[*] - GiLamp"));
+    const QString name = m_path.isEmpty() ? tr("Untitled") : QFileInfo(m_path).absoluteFilePath();
+    setWindowTitle(name);
 }
 
 static void positionResultsClose(QSplitter *split, SearchResultsPanel *results);   // defined below
