@@ -2386,6 +2386,7 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
     end = std::min(end, start + 256 * 1024);   // a minified mega-line must not turn this into a whole-file scan
     if (end <= start) return;
 
+    const intptr_t styledBefore = sci(SCI_GETENDSTYLED);   // restored below: this pass must not rewind it
     sci(SCI_COLOURISE, uintptr_t(start), end);   // style bytes must exist before we trust them
 
     Languages::Cat cats[CtxKindCount], fsCats[CtxKindCount];
@@ -2533,7 +2534,8 @@ static void recolourVisible(ScintillaEditBase *ed, const Languages::Lang *lang, 
     }
     // Mark the whole scanned range as styled: it was colourised above and the
     // custom styles are part of that result, so paint must not relex it.
-    sci(SCI_STARTSTYLING, uintptr_t(end), 0);
+    // Never move the mark backwards, or everything below the view gets lexed again.
+    sci(SCI_STARTSTYLING, uintptr_t(std::max(styledBefore, end)), 0);
 }
 
 // Slim, flat scrollbars (Geany-like): no arrow buttons, no outline, a rounded handle coloured from
