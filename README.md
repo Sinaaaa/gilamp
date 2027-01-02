@@ -65,7 +65,7 @@ Arch Linux:
 - Replace one, in selection or in the whole document, with regular expressions.
 
 **Display**
-- Syntax highlighting through Lexilla for about 40 languages, folding where the lexer supports it (see Highlighting). Outside of those 40 added a general lexxer that should work for a great many
+- Syntax highlighting through Lexilla for about 40 languages, folding where the lexer supports it (see Highlighting). Outside of those 40 added a general lexer that should work for a great many
 things, including & not limited to basic txt files with numbers, quotes or brackets in them. 
 - Gutter with line numbers and a fold strip, resizable and hideable by dragging its edge (see Margins).
 - Themes: The most popular vscode themes I don't hate are built in, basically. (it's not accurate & not everything is the same, but there are attractive options for everyone, including some light themes)
