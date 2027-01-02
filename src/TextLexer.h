@@ -14,7 +14,7 @@
 
 constexpr int kTextSpanLines = 500;
 
-namespace TextStyle { enum : char { Default = 0, Paren, Bracket, Quote, Comment, Operator, Removed }; }
+namespace TextStyle { enum : char { Default = 0, Paren, Bracket, Quote, Comment, Operator, Removed, Host }; }
 
 // Colours a text that starts at a line start outside any quote. styles must be as long
 // as text, and all Default on entry.
@@ -145,6 +145,28 @@ inline void styleText(std::string_view text, std::vector<char> &styles)
             if (to == std::string_view::npos || styles[starts[l] + from] == TextStyle::Comment) continue;
             std::fill(styles.begin() + starts[l] + from, styles.begin() + starts[l] + to, v.style);
         }
+    }
+    // 5. Links: https:// as a comment, host and last part as 0.5, the path between as try.
+    constexpr std::string_view kScheme = "https://";
+    for (size_t at = text.find(kScheme); at != std::string_view::npos; at = text.find(kScheme, at + 1)) {
+        if (styles[at] == TextStyle::Comment) continue;   // comment line
+        const size_t host = at + kScheme.size();
+        size_t end = std::min(text.find_first_of(" \t\r\n\"'`<>", host), n);
+        int parens = 0;
+        for (size_t i = host; i < end; ++i) {   // stop at a ")" that the link did not open
+            if (text[i] == '(') ++parens;
+            else if (text[i] == ')' && parens-- == 0) end = i;
+        }
+        while (end > host && std::string_view(".,;:!?]}").find(text[end - 1]) != std::string_view::npos) --end;
+        const std::string_view link = text.substr(host, end - host);
+        const auto paint = [&](size_t from, size_t to, char style) {
+            std::fill(styles.begin() + from, styles.begin() + to, style);
+        };
+        paint(at, host, TextStyle::Comment);
+        paint(host, end, TextStyle::Operator);
+        paint(host, std::min(text.find_first_of("/?#", host), end), TextStyle::Host);
+        const size_t first = link.find('/'), last = link.rfind('/');
+        if (first != std::string_view::npos) paint(host + first, host + last + 1, TextStyle::Paren);
     }
 }
 

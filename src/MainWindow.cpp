@@ -2853,6 +2853,7 @@ void MainWindow::applyStyles()
         set(TextStyle::Comment, Languages::Comment, true);    // # comment
         set(TextStyle::Operator, Languages::Number, false);   // 0.5   (also installed / upgraded packages)
         set(TextStyle::Removed, m_theme.ctxThis, false);      // self   (removed packages)
+        set(TextStyle::Host, Languages::Builtin, false);         // max / min   (link host)
     }
     // Contextual-pass custom styles (see recolourVisible): colour from the
     // ctx* category, bold/italic from the ctx*Fs category. STYLECLEARALL above
