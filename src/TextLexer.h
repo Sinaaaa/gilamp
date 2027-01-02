@@ -13,14 +13,27 @@
 #include "Scintilla.h"
 
 constexpr int kTextSpanLines = 500;
+constexpr size_t kTextMaxLine = 40000;   // longer lines (minified data and such) stay plain
 
 namespace TextStyle { enum : char { Default = 0, Paren, Bracket, Quote, Comment, Operator, Removed, Host }; }
 
 // Colours a text that starts at a line start outside any quote. styles must be as long
 // as text, and all Default on entry.
-inline void styleText(std::string_view text, std::vector<char> &styles)
+// Returns, in order, the line starts that lie inside a quote.
+inline std::vector<size_t> styleText(std::string_view text, std::vector<char> &styles)
 {
     const size_t n = text.size();
+    std::string trimmed;   // the text with over-long lines blanked, made only if there is one
+    for (size_t at = 0; at < n; ) {
+        size_t e = text.find('\n', at);
+        if (e == std::string_view::npos) e = n;
+        if (e - at > kTextMaxLine) {
+            if (trimmed.empty()) trimmed.assign(text);
+            std::fill(trimmed.begin() + at, trimmed.begin() + e, ' ');
+        }
+        at = e + 1;
+    }
+    if (!trimmed.empty()) text = trimmed;
     const auto isWord = [&](size_t i) {
         const unsigned char c = text[i];
         return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80;
@@ -84,6 +97,10 @@ inline void styleText(std::string_view text, std::vector<char> &styles)
         i = next;
     }
 
+    std::vector<size_t> quoted;
+    for (size_t at : starts)
+        if (at > 0 && at < n && styles[at] == TextStyle::Quote && styles[at - 1] == TextStyle::Quote) quoted.push_back(at);
+
     // 2. Arrows and comparisons: only exact tokens, so rulers such as ===== stay plain.
     static constexpr std::string_view kOps[] = {
         "->", "=>", "<-", "-->", "<--", "==>", "<==", "<->", "<=>", "==", "===", "!=", "!==", "<=", ">=", "~=", ":="};
@@ -146,8 +163,81 @@ inline void styleText(std::string_view text, std::vector<char> &styles)
             std::fill(styles.begin() + starts[l] + from, styles.begin() + starts[l] + to, v.style);
         }
     }
-    // 5. Links: https:// as a comment, host and last part as 0.5, the path between as try.
-    constexpr std::string_view kScheme = "https://";
+    // 5. Timestamps: date, hour and minute, never seconds. Inside brackets or quotes only
+    //    the digits change colour; outside, the dashes and colon do too.
+    const auto isDigit = [&](size_t i) { return i < n && text[i] >= '0' && text[i] <= '9'; };
+    const auto digits = [&](size_t i, size_t count) {
+        for (size_t k = 0; k < count; ++k) if (!isDigit(i + k)) return false;
+        return true;
+    };
+    const auto is = [&](size_t i, char c) { return i < n && text[i] == c; };
+    const auto hhmm = [&](size_t i) { return digits(i, 2) && is(i + 2, ':') && digits(i + 3, 2); };
+    const auto month = [&](size_t i) {
+        static constexpr std::string_view kMonths = "JanFebMarAprMayJunJulAugSepOctNovDec";
+        if (i + 3 > n) return false;
+        const size_t at = kMonths.find(text.substr(i, 3));
+        return at != std::string_view::npos && at % 3 == 0;
+    };
+    const auto stamp = [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i) {
+            if (styles[i] == TextStyle::Comment) return;
+            if (isDigit(i) || styles[i] == TextStyle::Default) styles[i] = TextStyle::Host;
+        }
+    };
+    for (size_t i = 0; i < n; ++i) {
+        const bool startsWord = i == 0 || !isWord(i - 1);
+        if (isDigit(i)) {
+            const char sep = i + 4 < n ? text[i + 4] : 0;
+            if (startsWord && digits(i, 4) && (sep == '-' || sep == '/' || sep == '.') && digits(i + 5, 2)
+                    && is(i + 7, sep) && digits(i + 8, 2) && !isDigit(i + 10)) {          // 2027-01-02
+                stamp(i, i + 10);
+                if ((is(i + 10, ' ') || is(i + 10, 'T')) && hhmm(i + 11)) stamp(i + 11, i + 16);
+            } else if (startsWord && digits(i, 2) && is(i + 2, '/') && month(i + 3)
+                    && is(i + 6, '/') && digits(i + 7, 4)) {                             // 02/Jan/2027:10:39:11
+                stamp(i, i + 11);
+                if (is(i + 11, ':') && hhmm(i + 12)) stamp(i + 12, i + 17);
+            } else if (startsWord && (i == 0 || (text[i - 1] != ':' && text[i - 1] != '.'))
+                    && hhmm(i) && is(i + 5, ':') && digits(i + 6, 2)) {                  // 10:39:11
+                stamp(i, i + 5);
+            }
+        } else if (startsWord && month(i) && is(i + 3, ' ')) {                           // Jan  2 10:39:11
+            size_t d = i + 4;
+            if (is(d, ' ')) ++d;
+            const size_t e = d + (isDigit(d + 1) ? 2 : 1);
+            if (isDigit(d) && is(e, ' ') && hhmm(e + 1)) {
+                stamp(i, e);
+                stamp(e + 1, e + 6);
+            }
+        }
+    }
+
+    // 6. Numbers and plain arithmetic standing alone between spaces, outside brackets and
+    //    quotes: 1337, +1100, 13+2=15. Arrows and == keep their own colour. Any other
+    //    character (13x+2) means the word is left alone.
+    const auto isGap = [&](size_t i) { return i >= n || text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n'; };
+    constexpr std::string_view kMath = "+-*/=%^<>";
+    for (size_t i = 0; i < n; ) {
+        if (isGap(i)) { ++i; continue; }
+        size_t e = i;
+        bool digit = false, math = true;
+        for (; !isGap(e); ++e) {
+            if (styles[e] == TextStyle::Operator) continue;
+            const bool decimal = (text[e] == '.' || text[e] == ',') && e > i && isDigit(e - 1) && isDigit(e + 1);
+            if (styles[e] != TextStyle::Default || !(isDigit(e) || decimal || kMath.find(text[e]) != std::string_view::npos))
+                math = false;
+            else if (isDigit(e))
+                digit = true;
+        }
+        if (math && digit)
+            for (size_t k = i; k < e; ++k)
+                if (styles[k] == TextStyle::Default) styles[k] = TextStyle::Paren;
+        i = e;
+    }
+
+    // 7. Links: https:// as a comment, host and last part as 0.5, the path between as try.
+    static constexpr std::pair<std::string_view, char> kSchemes[] = {
+        {"https://", TextStyle::Comment}, {"http://", TextStyle::Removed}};   // plain http: a warning
+    for (const auto &[kScheme, schemeStyle] : kSchemes)
     for (size_t at = text.find(kScheme); at != std::string_view::npos; at = text.find(kScheme, at + 1)) {
         if (styles[at] == TextStyle::Comment) continue;   // comment line
         const size_t host = at + kScheme.size();
@@ -162,12 +252,13 @@ inline void styleText(std::string_view text, std::vector<char> &styles)
         const auto paint = [&](size_t from, size_t to, char style) {
             std::fill(styles.begin() + from, styles.begin() + to, style);
         };
-        paint(at, host, TextStyle::Comment);
+        paint(at, host, schemeStyle);
         paint(host, end, TextStyle::Operator);
         paint(host, std::min(text.find_first_of("/?#", host), end), TextStyle::Host);
         const size_t first = link.find('/'), last = link.rfind('/');
         if (first != std::string_view::npos) paint(host + first, host + last + 1, TextStyle::Paren);
     }
+    return quoted;
 }
 
 constexpr int kTextChanged = 1;   // SCI_PRIVATELEXERCALL after every text change
@@ -205,13 +296,12 @@ public:
             std::string text(size_t(stop - m_base), '\0');
             doc->GetCharRange(text.data(), m_base, stop - m_base);
             m_styles.assign(text.size(), TextStyle::Default);
-            styleText(text, m_styles);
+            const std::vector<size_t> quotedStarts = styleText(text, m_styles);
             m_from = doc->LineStart(paintLine);
             m_valid = startOf(validLine);
             for (Sci_Position line = paintLine; line <= validLine && startOf(line) < size; ++line) {
                 const Sci_Position at = startOf(line) - m_base;
-                const int quoted = at > 0 && m_styles[size_t(at)] == TextStyle::Quote
-                                   && m_styles[size_t(at) - 1] == TextStyle::Quote;
+                const int quoted = std::binary_search(quotedStarts.begin(), quotedStarts.end(), size_t(at));
                 if (doc->GetLineState(line) != quoted) doc->SetLineState(line, quoted);
             }
             if (m_stale) from = m_from;
