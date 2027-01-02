@@ -7,6 +7,7 @@
 #include "MainWindow.h"
 #include "PreferencesDialog.h"
 #include "Languages.h"
+#include "TextLexer.h"
 #include "Theme.h"
 #include "ScrollStyle.h"
 #include <QApplication>
@@ -581,11 +582,42 @@ void MainWindow::initEditor()
     // having a different advance, the whole line shifted and shifted back.
     // Flag the edit here; eventFilter() recolours before that paint instead.
     connect(m_ed, &ScintillaEditBase::modified, this,
-            [ed = m_ed](Scintilla::ModificationFlags type, long, long, long,
+            [this, ed = m_ed](Scintilla::ModificationFlags type, long, long, long,
                         const QByteArray &, long,
                         Scintilla::FoldLevel, Scintilla::FoldLevel) {
-                if (static_cast<int>(type) & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))
+                if (static_cast<int>(type) & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) {
                     ed->setProperty("gilampRecolourBeforePaint", true);
+                    // Plain text: quotes and brackets span lines, so the lexer must rescan.
+                    if (!m_lang && !ed->property("gilampTextRescan").toBool()) {
+                        ed->setProperty("gilampTextRescan", true);
+                        // Deferred, and needed even if nothing below the edit repaints
+                        // (a closer deleted at the very end of the file).
+                        QTimer::singleShot(0, ed, [ed] {
+                            ed->setProperty("gilampTextRescan", false);
+                            const intptr_t length = ed->send(SCI_GETLENGTH);
+                            if (length > 0) ed->send(SCI_COLOURISE, uintptr_t(length - 1), length);
+                        });
+                    }
+                    if (!m_lang) ed->send(SCI_PRIVATELEXERCALL, kTextChanged, 0);
+                }
+            });
+    // Plain text: an edit can change colours above it (a closer typed or removed), and
+    // Scintilla restyles only from the edit down. Ask for the edited line once the
+    // change is complete; TextLexer then repaints upwards as far as it needs.
+    connect(m_ed, &ScintillaEditBase::modified, this,
+            [this](Scintilla::ModificationFlags type, Scintilla::Position position) {
+                if (m_lang || !(static_cast<int>(type) & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) return;
+                sci(SCI_PRIVATELEXERCALL, kTextChanged, 0);
+                const bool queued = property("gilampTextEdit").isValid();
+                if (!queued || position < property("gilampTextEdit").toLongLong())
+                    setProperty("gilampTextEdit", qlonglong(position));
+                if (queued) return;
+                QTimer::singleShot(0, this, [this]{
+                    const intptr_t length = sci(SCI_GETLENGTH);
+                    const intptr_t at = std::min<intptr_t>(property("gilampTextEdit").toLongLong(), length - 1);
+                    setProperty("gilampTextEdit", QVariant());
+                    if (!m_lang && at >= 0) sci(SCI_COLOURISE, uintptr_t(at), at + 1);
+                });
             });
     if (QScrollBar *vsb = m_ed->verticalScrollBar())
         connect(vsb, &QScrollBar::valueChanged, this, [this](int){ scheduleRecolour(this, m_ed, 40, [this]{ recolourVisible(m_ed, m_lang, m_theme); }); });
@@ -2805,6 +2837,23 @@ void MainWindow::applyStyles()
                 sci(SCI_STYLESETFONT, sm.style, reinterpret_cast<intptr_t>(italicFamUtf8.constData()));
         }
     }
+    // Plain text (TextLexer): each rule borrows the look of a Python token.
+    if (!m_lang) {
+        const auto set = [this, &italicFam, &italicFamUtf8](int style, Languages::Cat cat, bool fontStyle) {
+            sci(SCI_STYLESETFORE, style, bgr(m_theme.syntax[cat]));
+            const int fs = fontStyle ? m_theme.fontStyle[cat] : 0;
+            sci(SCI_STYLESETBOLD, style, (fs & Languages::FsBold) ? 1 : 0);
+            sci(SCI_STYLESETITALIC, style, (fs & Languages::FsItalic) ? 1 : 0);
+            if ((fs & Languages::FsItalic) && italicFam != m_cfg.fontFamily)
+                sci(SCI_STYLESETFONT, style, reinterpret_cast<intptr_t>(italicFamUtf8.constData()));
+        };
+        set(TextStyle::Paren, Languages::Keyword, false);     // try / except
+        set(TextStyle::Bracket, Languages::Function, false);  // @decorator
+        set(TextStyle::Quote, Languages::Doc, true);          // """ docstring """
+        set(TextStyle::Comment, Languages::Comment, true);    // # comment
+        set(TextStyle::Operator, Languages::Number, false);   // 0.5   (also installed / upgraded packages)
+        set(TextStyle::Removed, m_theme.ctxThis, false);      // self   (removed packages)
+    }
     // Contextual-pass custom styles (see recolourVisible): colour from the
     // ctx* category, bold/italic from the ctx*Fs category. STYLECLEARALL above
     // already gave them the editor font, size and background.
@@ -2857,8 +2906,10 @@ void MainWindow::applyLexer()
     sci(SCI_SETUSETABS, (m_lang && m_lang->useTabs) ? 1 : 0);
     sci(SCI_SETTABWIDTH, m_lang ? m_lang->tabWidth : 4);
     sci(SCI_CLEARDOCUMENTSTYLE);                       // drop stale style bytes from a previous language
-    const char *name = m_lang ? m_lang->lexer : "null";
-    Scintilla::ILexer5 *lx = CreateLexer(name);       // static Lexilla, cheap; only called on demand
+    // Files without a language get the light text highlighting; huge ones stay plain, like code.
+    Scintilla::ILexer5 *lx = m_lang ? CreateLexer(m_lang->lexer)   // static Lexilla, cheap; only called on demand
+                           : sci(SCI_GETLENGTH) <= 8 * 1024 * 1024 ? new TextLexer
+                           : CreateLexer("null");
     if (!lx) return;
     sci(SCI_SETILEXER, 0, reinterpret_cast<intptr_t>(lx));
     if (m_lang)
