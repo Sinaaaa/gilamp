@@ -2783,6 +2783,9 @@ void MainWindow::applyStyles()
     sci(SCI_STYLESETFORE, STYLE_DEFAULT, bgr(fg));
     sci(SCI_STYLESETBACK, STYLE_DEFAULT, bgr(bg));
     sci(SCI_SETCARETFORE, bgr(fg));
+    // Monospaced fonts: work out ASCII widths by arithmetic instead of shaping every run,
+    // which makes long lines far cheaper to edit. Checked per font, so others are unaffected.
+    sci(SCI_STYLESETCHECKMONOSPACED, STYLE_DEFAULT, 1);   // STYLECLEARALL copies it to all styles
     sci(SCI_STYLECLEARALL);
 
     { const QByteArray gfam = m_cfg.gutterFontFamily.toUtf8();
