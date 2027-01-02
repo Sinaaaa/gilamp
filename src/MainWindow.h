@@ -115,6 +115,7 @@ private:
     void refreshScrollCursor();            // deferred geometry re-check after resize/activation
     void rubberStart(const QPoint &pos);
     void rubberStop();
+    void scrollBoost();   // CPU clock hint while a scroll drag is active
     void rubberApplySelection();        // selection end onto the edge line, under the mouse x
     bool rubberStep(double dt);         // integrate one render interval + scroll + apply; true if it painted
     void rubberCommitFrame(bool full);  // synchronous paint: overlay dirty region, full viewport, or 1x1

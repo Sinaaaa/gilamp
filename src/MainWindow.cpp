@@ -1,3 +1,9 @@
+#include <QtGlobal>
+#ifdef Q_OS_LINUX
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <cstdint>
+#endif
 #include "MainWindow.h"
 #include "PreferencesDialog.h"
 #include "Languages.h"
@@ -591,6 +597,7 @@ void MainWindow::initEditor()
             // here means the snapped offset is never shown. This
             // also catches Scintilla's internal scroll-tick replay,
             // which no event filter can see.
+            if (hRbActive(this)) scrollBoost();
             if (!property("gilampDragXGuard").toBool()) return;
             if (hsb->isSliderDown()) {
                 // The user is dragging the thumb themselves; that
@@ -620,6 +627,9 @@ void MainWindow::initEditor()
                 sci(SCI_SETXOFFSET, uintptr_t(expected));
         });
     scheduleRecolour(this, m_ed, 0, [this]{ recolourVisible(m_ed, m_lang, m_theme); });
+    // Every document needs a lexer, plain text included. Without one, idle styling
+    // never advances and spins a core. setLanguageFor() skips plain -> plain, so set it here.
+    applyLexer();
     m_ed->setFocus();
 
     if (!m_initialFile.isEmpty()) {
@@ -1003,6 +1013,7 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
                              m_rbDown = false;
                              syntheticReleaseAtCaret();
                          });
+                scrollBoost();
             };
             if (hRbActive(this)) {
                 const int dir = property("gilampHRbDir").toInt();
@@ -1275,7 +1286,9 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             const bool vert = orient == Qt::Vertical;
             const int span = qMax(1, (vert ? g.height() - h.height() : g.width() - h.width()));
             const int v = pos - offset - (vert ? g.top() : g.left());
+            const int before = bar->value();
             bar->setValue(QStyle::sliderValueFromPosition(bar->minimum(), bar->maximum(), v, span, upsideDown));
+            if (bar->value() != before) scrollBoost();
         };
         const auto startDrag = [&](QScrollBar *bar, Qt::Orientation orient, int pos) {
             QRect h, g;
@@ -1288,6 +1301,7 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
             bool &dragging = bar == rsb ? m_rScrollDragging : vert ? m_vScrollDragging : m_hScrollDragging;
             dragOffset = offset;
             dragging = true;
+            scrollBoost();
             setEdgeHover(bar, true);
             bar->setSliderDown(true);
             driveBar(bar, orient, pos, offset);
@@ -1364,10 +1378,51 @@ double MainWindow::rubberSpeedAt(double t) const
     return s * std::max(1.0, m_cfg.rubberGear3);                 // gear 3, 5 s after gear 2
 }
 
+// Scroll-drag CPU boost (Linux utilization clamping). Asks the scheduler to
+// treat the calling (GUI) thread as at least this busy, so schedutil raises the
+// CPU clock at once instead of ramping up. Needs no privileges and leaves the
+// priority alone. A kernel without uclamp refuses the call, which is harmless.
+static void setUiUtilMin(bool boost)
+{
+#ifdef Q_OS_LINUX
+    constexpr uint32_t kBoost = 768;   // out of 1024
+    struct {
+        uint32_t size, policy; uint64_t flags; int32_t nice; uint32_t priority;
+        uint64_t runtime, deadline, period; uint32_t utilMin, utilMax;
+    } attr{};
+    attr.size = sizeof(attr);
+    attr.flags = 0x08 | 0x10 | 0x20;   // keep policy, keep params, set util min
+    attr.utilMin = boost ? kBoost : uint32_t(-1);   // -1: back to the default
+    if (syscall(SYS_sched_setattr, 0, &attr, 0) != 0 && !boost) {
+        attr.utilMin = 0;   // kernels before 5.11 do not accept -1
+        syscall(SYS_sched_setattr, 0, &attr, 0);
+    }
+#else
+    Q_UNUSED(boost);
+#endif
+}
+
+void MainWindow::scrollBoost()
+{
+    auto *watch = findChild<QTimer *>(QStringLiteral("scrollBoostWatch"));
+    if (!watch) {
+        watch = new QTimer(this);
+        watch->setObjectName(QStringLiteral("scrollBoostWatch"));
+        watch->setSingleShot(true);
+        watch->setInterval(500);
+        // Ends on lack of movement, not on a mouse release, which may never
+        // arrive (seen on Wayland).
+        connect(watch, &QTimer::timeout, this, []{ setUiUtilMin(false); });
+    }
+    if (!watch->isActive()) setUiUtilMin(true);
+    watch->start();
+}
+
 void MainWindow::rubberStart(const QPoint &pos)
 {
     if (!m_ed || m_rbScrolling) return;
     m_rbScrolling = true;
+    scrollBoost();
     m_rbMouse = pos;
     m_rbMouseDirty = false;
     m_rbAccum = 0;
@@ -1827,6 +1882,7 @@ void MainWindow::rubberRenderTick()
     const double dt = std::clamp(now - m_rbLastTickT, 0.0, 3.0 * m_rbRenderInterval);
     m_rbLastTickT = now;
     const bool painted = rubberStep(dt);
+    if (m_rbScrolling && !m_rbFrozen) scrollBoost();
     if (m_rbScrolling) {
         rubberCommitFrame(painted);
         rubberRenderSchedule();
